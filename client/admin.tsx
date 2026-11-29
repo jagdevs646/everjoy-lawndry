@@ -1,3 +1,4 @@
+import { OfficeStudentForm, type ClaimCode } from './add-student';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Announcement, api, ApiError, blobUrl, Complaint, download, saveDownload, Hostel, Order, Service, Student, User } from './api';
 import { Campuses, ScopePicker, officeScopes, officeLink, type Place } from './workspaces';
@@ -1158,31 +1159,8 @@ function UpiQrSetting({ onChanged }: { onChanged: () => void }) {
 
 /* ------------------------------------------------------------ Excel import */
 
-type ClaimCode = { idCardNo: string; name: string; code: string; expires: string };
 type ImportResult = { created: number; updated?: number; newHostels?: string[]; codes?: ClaimCode[]; accounts?: { name: string; username: string; role: string; tempPassword: string }[] };
 
-function OfficeStudentForm({ hostels, close, done }: { hostels: Hostel[]; close: () => void; done: (codes: ClaimCode[]) => void }) {
-  const { submit, error, busy } = useFormAction();
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const body: Record<string, string> = {};
-    new FormData(e.currentTarget).forEach((v, k) => { body[k] = String(v); });
-    const result = await submit(() => api<{ codes: ClaimCode[] }>('/admin/students', { body }));
-    if (result) done(result.codes);
-  }
-  return <Sheet title="Add student" onClose={close}><form className="stack" onSubmit={save}>
-    <Field label="ID card no."><input required name="idCardNo" /></Field>
-    <Field label="Name"><input required name="name" /></Field>
-    <Field label="Hostel"><select required name="hostelId" defaultValue=""><option value="">Choose hostel</option>{hostels.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></Field>
-    <Field label="Room"><input required name="roomNo" /></Field>
-    <Field label="Mobile (optional)"><input name="mobile" type="tel" /></Field>
-    <Field label="University email (optional)"><input name="email" type="email" /></Field>
-    <div className="field-row"><Field label="Plan starts"><input name="validFrom" type="date" /></Field>
-    <Field label="Plan ends"><input name="validUntil" type="date" /></Field></div>
-    {error && <ErrorNote error={error} />}
-    <Button tone="primary" busy={busy}>Add and issue claim code</Button>
-  </form></Sheet>;
-}
 
 function CodeList({ codes }: { codes: ClaimCode[] }) {
   const { run } = useAction();
@@ -1316,6 +1294,7 @@ type StaffReport = {
   approvals: { approved: number; rejected: number; walkins: number; resets: number };
   complaints: { handled: number; resolved: number };
   room_changes: number; last_active: string | null;
+  order_page:{rows:{id:number;order_no:string;received_at:string;weight_kg:number;collected:number}[];more:boolean};
   by_day: { day: string; orders: number; kg: number }[];
 };
 
@@ -1326,8 +1305,10 @@ function StaffWork({ id, name, close }: { id: number; name: string; close: () =>
     { key: 'week', label: '7 days', from: shiftDay(today, -6), to: today },
     { key: 'month', label: 'This month', from: `${today.slice(0, 7)}-01`, to: today },
   ];
-  const [r, setR] = useState({ from: presets[2].from, to: presets[2].to });
-  const d = useLoad(() => api<StaffReport>(`/admin/staff/${id}/report?from=${r.from}&to=${r.to}`), [id, r.from, r.to]);
+  const [page,setPage] = useState(0);
+  const [r, setRange] = useState({ from: presets[2].from, to: presets[2].to });
+  const setR = (range:typeof r) => { setPage(0); setRange(range); };
+  const d = useLoad(() => api<StaffReport>(`/admin/staff/${id}/report?from=${r.from}&to=${r.to}&page=${page}`), [id, r.from, r.to, page]);
   const t = d.data;
   return (
     <Sheet title={`${name}: work`} onClose={close} size="md">
@@ -1348,12 +1329,11 @@ function StaffWork({ id, name, close }: { id: number; name: string; close: () =>
               <div><span>Students approved</span><b>{t.approvals.approved}</b><small>{t.approvals.rejected} rejected, {t.room_changes} room changes</small></div>
               <div><span>Walk-ins and resets</span><b>{t.approvals.walkins}</b><small>{plural(Number(t.approvals.resets), 'password reset')}</small></div>
             </div>
-            {t.by_day.length > 0 && (
-              <table className="mini-table">
-                <caption>Orders taken per day</caption>
-                <thead><tr><th>Day</th><th className="num">Orders</th><th className="num">Kg</th></tr></thead>
-                <tbody>{t.by_day.map(x => <tr key={x.day}><td>{when(`${x.day}T12:00:00`, 'date')}</td><td className="num">{x.orders}</td><td className="num">{x.kg}</td></tr>)}</tbody>
-              </table>
+            {t.order_page.rows.length > 0 && (
+              <><table className="mini-table"><caption>Orders taken</caption>
+                <thead><tr><th>Order</th><th>Received</th><th>Kg</th><th>Collected on order</th></tr></thead>
+                <tbody>{t.order_page.rows.map(o=><tr key={o.id}><td>{o.order_no}</td><td>{when(o.received_at,'short')}</td><td>{kg(o.weight_kg)}</td><td>{rupees(o.collected)}</td></tr>)}</tbody>
+              </table><div className="btn-pair"><Button disabled={!page} onClick={()=>setPage(page-1)}>Previous</Button><Button disabled={!t.order_page.more} onClick={()=>setPage(page+1)}>Next</Button></div></>
             )}
           </>
         )}

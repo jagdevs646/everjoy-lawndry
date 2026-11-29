@@ -437,6 +437,10 @@ export function UpiQr({ amount, note, size = 200, showButton, hint }: { amount: 
         ? (img ? <img className="qr-img" src={img} width={size} height={size} alt="UPI QR code of the laundry" /> : <div className="qr-img" style={{ width: size, height: size }} />)
         : <QrImage text={link} size={size} dark="#111111" />}
       <p><b>Pay ₹{amount}</b>{info.upi_id ? <> to {info.upi_id}</> : null}{info.has_upi_qr ? <small>Enter the amount in your UPI app</small> : null}</p>
+      {info.upi_id && <Button type="button" size="sm" onClick={async()=>{
+        try { await navigator.clipboard.writeText(info.upi_id); toast('UPI ID copied'); }
+        catch { toast('Select the UPI ID above to copy it.'); }
+      }}>Copy UPI ID</Button>}
       {showButton && link && <a className="btn btn-primary btn-md" href={link}><Icon name="rupee" size={18} /><span>Open UPI app</span></a>}
       {hint && <small className="upi-hint">{hint}</small>}
     </div>

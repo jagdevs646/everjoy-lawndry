@@ -145,8 +145,8 @@ export async function listStudents(f: { q?: string; status?: string; hostelId?: 
   if (f.q) {
     const q = f.q.trim();
     const like = likeContains(q);
-    where.push("(LOWER(st.id_card_no) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.mobile) LIKE LOWER(?) ESCAPE '\\' OR st.room_no = ?)");
-    p.push(like, like, like, q);
+    where.push("(LOWER(st.id_card_no) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.mobile) LIKE LOWER(?) ESCAPE '\\' OR st.room_no = ? OR LOWER(h.name) LIKE LOWER(?) ESCAPE '\\' OR CAST(h.id AS TEXT) = ?)");
+    p.push(like, like, like, q, like, q);
   }
   const sql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const limit = Math.min(Math.max(Math.trunc(Number(f.limit)) || 50, 1), 1000);

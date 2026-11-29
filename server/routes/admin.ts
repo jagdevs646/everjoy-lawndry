@@ -469,7 +469,8 @@ async function addOfficeStudent(r: OfficeStudent, hostelId: number, actorId: num
   return { idCardNo: r.idCardNo, name: r.name, code, expires };
 }
 
-router.post('/admin/students', handle(async (req, res) => {
+router.post(['/admin/students','/ops/enrol-student'], requireRole('ADMIN','STAFF'), handle(async (req, res) => {
+  if (currentWorkspace().kind !== 'CAMPUS') throw new HttpError(403,'Choose a campus to add a student.');
   const b = parse(z.object({
     idCardNo: zIdCard, name: zText(2, 80), hostelId: zId, roomNo: zRoom,
     mobile: zMobile.or(z.literal('')).default(''), email: z.string().trim().toLowerCase().email().max(120).or(z.literal('')).default(''),
@@ -713,13 +714,13 @@ router.post('/admin/import/:type', sheetUpload.single('file'), handle(async (req
 /** What one staff member did in a period: orders, handovers, money, approvals, complaints. */
 router.get('/admin/staff/:id/report', handle(async (req, res) => {
   const id = parse(zId, req.params.id);
-  const r = parse(z.object({ from: zDate, to: zDate }).refine(x => x.from <= x.to, 'Start date must be before end date'), req.query);
+  const r = parse(z.object({ from: zDate, to: zDate, page:z.coerce.number().int().min(0).max(1000000).default(0) }).refine(x => x.from <= x.to, 'Start date must be before end date'), req.query);
   const person = await db.get<Row>(`SELECT id, name, login_id, mobile, role, active, created_at FROM users WHERE id = ? AND role IN ('STAFF','ADMIN')`, [id]);
   if (!person) throw new HttpError(404, 'Staff account not found.');
   // Timestamps are UTC ISO strings; compare whole days with a small margin and filter by campus day in JS where it matters.
   const fromIso = `${shiftDayKey(r.from, -1)}T18:30:00.000Z`;
   const toIso = `${r.to}T18:30:00.000Z`;
-  const [taken, delivered, money, approvals, complaints, roomChanges, lastActive, byDay] = await Promise.all([
+  const [taken, delivered, money, approvals, complaints, roomChanges, lastActive, byDay, page] = await Promise.all([
     db.get<Row>(`SELECT COUNT(*) AS orders, COALESCE(SUM(clothes_count),0) AS clothes, COALESCE(ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1),0) AS kg
       FROM orders WHERE received_by = ? AND day_key BETWEEN ? AND ? AND status != 'CANCELLED'`, [id, r.from, r.to]),
     db.get<Row>(`SELECT COUNT(*) AS orders, COALESCE(SUM(returned_count),0) AS clothes,
@@ -736,8 +737,10 @@ router.get('/admin/staff/:id/report', handle(async (req, res) => {
     db.get<Row>('SELECT MAX(created_at) AS at FROM activity WHERE actor_id = ?', [id]),
     db.all<Row>(`SELECT day_key AS day, COUNT(*) AS orders, COALESCE(ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1),0) AS kg FROM orders
       WHERE received_by = ? AND day_key BETWEEN ? AND ? AND status != 'CANCELLED' GROUP BY day_key ORDER BY day_key`, [id, r.from, r.to]),
+    db.all<Row>(`SELECT id,order_no,received_at,weight_kg,CASE WHEN payment_status='PAID' THEN amount ELSE 0 END AS collected FROM orders
+      WHERE received_by=? AND day_key BETWEEN ? AND ? AND status!='CANCELLED' ORDER BY received_at DESC,id DESC LIMIT 11 OFFSET ?`,[id,r.from,r.to,r.page*10]),
   ]);
-  res.json({ person, taken, delivered, money, approvals, complaints, room_changes: Number(roomChanges?.c ?? 0), last_active: lastActive?.at ?? null, by_day: byDay });
+  res.json({ order_page:{rows:page.slice(0,10),more:page.length>10}, person, taken, delivered, money, approvals, complaints, room_changes: Number(roomChanges?.c ?? 0), last_active: lastActive?.at ?? null, by_day: byDay });
 }));
 
 function shiftDayKey(key: string, days: number) {

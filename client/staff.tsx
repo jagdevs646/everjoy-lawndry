@@ -1,5 +1,6 @@
+import { OfficeStudentForm, type ClaimCode } from './add-student';
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { Announcement, api, ApiError, Order, Service, Student, User } from './api';
+import { Announcement, Hostel, api, ApiError, Order, Service, Student, User } from './api';
 import { selectedWorkspace, selectWorkspace } from './platform';
 import { ChangePassword } from './auth';
 import { go, kg, plural, requestId, rupees, toast, useAction, useFormAction, useLoad, useRoute, useScrollTop, when } from './lib';
@@ -597,19 +598,32 @@ function Orders({ summary, onChanged, openOrder }: { summary?: Summary; onChange
 
 function Students({ openStudent, pending, roomChanges }: { openStudent: (id: number) => void; pending: number; roomChanges: number }) {
   const [view, setView] = useState<'PENDING' | 'ROOMS' | ''>(pending ? 'PENDING' : roomChanges ? 'ROOMS' : '');
-  const [q, setQ] = useState('');
-  // Each answer remembers which list it is, so rows of one list are never drawn as another.
-  const loaded = useLoad<{ rows: Student[]; total: number; view: typeof view }>(() => view === 'ROOMS'
-    ? api<{ rows: Student[] }>('/ops/room-changes').then(r => ({ rows: r.rows, total: r.rows.length, view }))
-    : api<{ rows: Student[]; total: number }>(`/ops/students?status=${view}&limit=100${q ? `&q=${encodeURIComponent(q)}` : ''}`).then(r => ({ ...r, view })), [view, q], { every: 30_000 });
-  const list = { ...loaded, data: loaded.data?.view === view ? loaded.data : undefined };
+  const [input,setInput]=useState('');
+  const [q,setQ]=useState('');
+  const [adding,setAdding]=useState(false);
+  const [claim,setClaim]=useState<ClaimCode>();
+  const hostels=useLoad(()=>api<{hostels:Hostel[]}>('/public/info'),[]);
+  useEffect(()=>{const timer=setTimeout(()=>setQ(input.trim()),250);return ()=>clearTimeout(timer);},[input]);
+  const lookup=async()=>{
+    if(view==='ROOMS') {
+      const r=await api<{rows:Student[]}>('/ops/room-changes');
+      return {rows:r.rows,view,q};
+    }
+    if(!view && !q) return {rows:[] as Student[],view,q};
+    const r=await api<{rows:Student[]}>(`/ops/students?status=${view}&limit=30&q=${encodeURIComponent(q)}`);
+    return {rows:r.rows,view,q};
+  };
+  const loaded=useLoad(lookup,[view,q],{every:30_000});
+  const list={...loaded,data:loaded.data?.view===view && (view==='ROOMS' || loaded.data?.q===input.trim())?loaded.data:undefined};
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); };
   return (
     <div className="sf-page">
-      <h1>Students</h1>
-      <Segmented label="Show" value={view} onChange={setView} options={[{ value: 'PENDING', label: `New${pending ? ` (${pending})` : ''}` }, { value: 'ROOMS', label: `Room changes${roomChanges ? ` (${roomChanges})` : ''}` }, { value: '', label: 'Everyone' }]} />
-      {view !== 'ROOMS' && <input className="filter-input" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onKey} placeholder="Search name, ID card, room or mobile" aria-label="Search students" />}
-      {!list.data ? <Loading /> : !list.data.rows.length ? <Empty icon="users" title={view === 'PENDING' ? 'No one is waiting' : view === 'ROOMS' ? 'No room changes waiting' : 'No students found'}>{view === 'PENDING' ? 'New sign-ups appear here for you to check against the university portal.' : view === 'ROOMS' ? 'When a student changes hostel or room in their profile, it waits here for you to check.' : ''}</Empty> : (
+      <div className="row-between"><h1>Students</h1><Button icon="plus" disabled={!hostels.data} onClick={()=>setAdding(true)}>Add student</Button></div>
+      {adding && hostels.data && <OfficeStudentForm endpoint="/ops/enrol-student" hostels={hostels.data.hostels} close={()=>setAdding(false)} done={codes=>{setAdding(false);setClaim(codes[0]);void loaded.reload();}}/>}
+      {claim && <Sheet title="Student added" onClose={()=>setClaim(undefined)}><p>Give {claim.name} their claim code to set up the account.</p><strong>{claim.code}</strong><p>ID card {claim.idCardNo}</p></Sheet>}
+      <Segmented label="Show" value={view} onChange={setView} options={[{ value: 'PENDING', label: `New${pending ? ` (${pending})` : ''}` }, { value: 'ROOMS', label: `Room changes${roomChanges ? ` (${roomChanges})` : ''}` }, { value: '', label: 'Search' }]} />
+      {view !== 'ROOMS' && <input className="filter-input" value={input} onChange={e => setInput(e.target.value)} onKeyDown={onKey} placeholder="Search name, ID card, hostel, room or mobile" aria-label="Search students" />}
+      {!view && !input.trim() ? <p className='muted'>Enter a student’s details to find their account.</p> : list.error ? <ErrorNote error={list.error} retry={list.reload}/> : !list.data ? <Loading /> : !list.data.rows.length ? <Empty icon="users" title={view === 'PENDING' ? 'No one is waiting' : view === 'ROOMS' ? 'No room changes waiting' : 'No students found'}>{view === 'PENDING' ? 'New sign-ups appear here for you to check against the university portal.' : view === 'ROOMS' ? 'When a student changes hostel or room in their profile, it waits here for you to check.' : ''}</Empty> : (
         <ul className="student-rows">
           {list.data.rows.map(s => (
             <li key={s.id}><button onClick={() => openStudent(s.id)}>

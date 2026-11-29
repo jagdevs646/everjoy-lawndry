@@ -1410,3 +1410,29 @@ describe('staff assignments', () => {
     await operator.get('/api/ops/orders').expect(403);
   });
 });
+
+
+it('lets campus staff enrol and find a student without loading the full directory', async () => {
+  const data={idCardNo:'COUNTERNEW',name:'Counter enrolment',hostelId,roomNo:'34'};
+  const created=await post(staff,'/api/ops/enrol-student',data);
+  expect(created.status,created.body.error).toBe(201);
+  expect(created.body.codes[0].idCardNo).toBe(data.idCardNo);
+  expect((await staff.get('/api/ops/students')).body.rows).toEqual([]);
+  const search=await staff.get('/api/ops/students?q=Test%20Hostel&limit=500');
+  expect(search.body.rows.some((x:{id_card_no:string})=>x.id_card_no===data.idCardNo)).toBe(true);
+  await admin.post('/api/ops/enrol-student').set('x-ej','1').set('x-ej-workspace','2').send(data).expect(403);
+});
+
+it('returns at most ten recent orders per staff report page with payment received on each order', async () => {
+  const {db}=await import('../server/db.js');
+  const me=(await staff.get('/api/auth/me')).body.user;
+  const path='/api/admin/staff/'+me.id+'/report?from=2020-01-01&to=2099-12-31';
+  const rows=await db.all(`SELECT id,order_no,received_at,weight_kg,CASE WHEN payment_status='PAID' THEN amount ELSE 0 END AS collected
+    FROM orders WHERE received_by=? AND workspace_id=1 AND status!='CANCELLED' AND day_key BETWEEN '2020-01-01' AND '2099-12-31' ORDER BY received_at DESC,id DESC`,[me.id]);
+  expect(rows.length).toBeGreaterThan(10);
+  for(const page of [0,1]) {
+    const r=await admin.get(path+'&page='+page).expect(200);
+    expect(r.body.order_page.rows).toEqual(rows.slice(page*10,page*10+10));
+    expect(r.body.order_page.more).toBe(rows.length>(page+1)*10);
+  }
+});
