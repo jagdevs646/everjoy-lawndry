@@ -6,15 +6,26 @@ import { isApp, serverAddress } from './platform';
 import { ago, back, firstName, go, kg, noteServerTime, plural, rupees, shrinkPhoto, toast, useAction, useFormAction, useLoad, useRoute, useScrollTop, when } from './lib';
 import { Avatar, Brand, Button, Empty, ErrorNote, Field, Icon, IconButton, IconName, Loading, PayPill, Photo, Progress, QrImage, Sheet, SlipQr, isAwaiting, StatusPill, UpiQr, useNoScreenshots } from './ui';
 
-type Home = {
+type StudentHome = {
   profile: Student; plan?: Plan; services?: Service[]; usage: Usage; open: Order[]; due: number; unread: number; open_complaints: number; announcements: Announcement[];
   pending?: Pending;
   info: { max_kg_per_order: number; counter_hours: string; upi_id: string; upi_name: string; pay_before_pickup: boolean; express_enabled: boolean; express_fee: number;
     monthly_kg_limit: number; monthly_order_limit: number; allow_paid_extra?: boolean; extra_rate_per_kg: number; has_upi_qr?: boolean;
     dropoff_from?: string; dropoff_to?: string; pickup_from?: string; pickup_to?: string };
 };
+type CustomerProfile = Pick<Student,'id'|'name'|'mobile'|'photo'|'email'|'email_verified_at'> & {
+  address: string; status: 'ACTIVE'; account_type:'CUSTOMER';
+};
+type CustomerHome = Omit<StudentHome,'profile'|'usage'|'plan'|'info'> & {
+  profile: CustomerProfile; workspace_name?:string;
+  info: Pick<StudentHome['info'], 'counter_hours'|'upi_id'|'upi_name'|'has_upi_qr'|'pay_before_pickup'|'express_enabled'|'express_fee'|'dropoff_from'|'dropoff_to'|'pickup_from'|'pickup_to'>;
+};
+type Home = StudentHome | CustomerHome;
+function isCustomerHome(home: Home): home is CustomerHome {
+  return 'account_type' in home.profile && home.profile.account_type === 'CUSTOMER';
+}
 /** A copy saved by an older version of the app may not have the plan yet. */
-const planOf = (h: Home): Plan => h.plan ?? { hosteler: true, label: 'Hostel plan' };
+const planOf = (h: StudentHome): Plan => h.plan ?? { hosteler: true, label: 'Hostel plan' };
 
 /** "19:00" → "7:00 PM" */
 const t12 = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -74,7 +85,7 @@ export function StudentApp({ user, onSignOut, onUser }: { user: User; onSignOut:
   return (
     <div className="st-shell">
       <header className="st-top">
-        <Brand />
+        <Brand sub={user.account_type === 'CUSTOMER' ? (data && isCustomerHome(data) && data.workspace_name || 'Customers') : undefined} />
         <IconButton icon="bell" label="Notifications" badge={data?.unread} onClick={() => go(base ? `${base}/inbox` : 'inbox')} />
       </header>
       {offline && <div className="offline-bar">{isApp ? `Can’t reach ${serverAddress().replace(/^https?:\/\//, '')}.` : 'You are offline.'} Showing your saved slips.</div>}
@@ -94,13 +105,13 @@ export function StudentApp({ user, onSignOut, onUser }: { user: User; onSignOut:
         {data && (
           <a href="#/me" className="st-side-user">
             <Avatar name={data.profile.name} photo={data.profile.photo} size={40} />
-            <span><b>{data.profile.name}</b><small>{data.profile.id_card_no}</small></span>
+            <span><b>{data.profile.name}</b><small>{isCustomerHome(data) ? data.profile.mobile : data.profile.id_card_no}</small></span>
           </a>
         )}
       </nav>
-      {overlay === 'slip' && arg && <Slip id={Number(arg)} cached={data?.open} close={closeOverlay} />}
+      {overlay === 'slip' && arg && <Slip customer={user.account_type==='CUSTOMER'} id={Number(arg)} cached={data?.open} close={closeOverlay} />}
       {overlay === 'inbox' && <Inbox close={() => { closeOverlay(); void home.reload(); }} />}
-      {overlay === 'myqr' && data && <MyQr profile={data.profile} close={closeOverlay} />}
+      {overlay === 'myqr' && data && !isCustomerHome(data) && <MyQr profile={data.profile} close={closeOverlay} />}
       {openReq && <CodePopup key={openKey} r={openReq} onClose={closeCode} onDone={answered} />}
     </div>
   );
@@ -118,7 +129,9 @@ function Tab({ to, icon, label, on, badge }: { to: string; icon: IconName; label
 /* ------------------------------------------------------------------- home */
 
 function HomePage({ home, pending, onOpenCodes }: { home: Home; pending?: Pending; onOpenCodes: () => void }) {
-  const { profile: p, open, usage, info } = home;
+  const { open, info } = home;
+  const p = home.profile;
+  const customer = isCustomerHome(home);
   const ready = open.filter(o => o.status === 'READY');
   return (
     <div className="st-home">
@@ -127,13 +140,13 @@ function HomePage({ home, pending, onOpenCodes }: { home: Home; pending?: Pendin
         <button className="hello-photo" onClick={() => go('me')} aria-label="Profile"><Avatar name={p.name} photo={p.photo} size={56} /></button>
         <div>
           <h1>Hi {firstName(p.name)}</h1>
-          <p>{p.hostel_name}, room {p.room_no}</p>
-          {p.status === 'ACTIVE' && <p className={`plan-chip${planOf(home).hosteler ? '' : ' ended'}`}>{planOf(home).label}</p>}
+          {customer ? <p>{home.profile.mobile}</p> : <p>{home.profile.hostel_name}, room {home.profile.room_no}</p>}
+          {!customer && p.status === 'ACTIVE' && <p className={`plan-chip${planOf(home).hosteler ? '' : ' ended'}`}>{planOf(home).label}</p>}
         </div>
       </section>
-      {p.pending_hostel_id && <p className="ready-banner pending"><Icon name="clock" size={18} />Moving to {p.pending_hostel_name}, room {p.pending_room_no}: waiting for the counter to check.</p>}
+      {!customer && home.profile.pending_hostel_id && <p className="ready-banner pending"><Icon name="clock" size={18} />Moving to {home.profile.pending_hostel_name}, room {home.profile.pending_room_no}: waiting for the counter to check.</p>}
 
-      {p.status !== 'ACTIVE' ? <AccountState p={p} /> : (
+      {!customer && p.status !== 'ACTIVE' ? <AccountState p={home.profile} /> : (
         <>
           {pending?.requests?.map(r => (
             <button key={`${r.order_id}:${r.kind}`} type="button" className="handover-waiting" onClick={onOpenCodes}>
@@ -146,15 +159,15 @@ function HomePage({ home, pending, onOpenCodes }: { home: Home; pending?: Pendin
           <section aria-label="Laundry at the counter" className="tag-stack">
             {open.length ? open.map(o => <OrderTag key={o.id} o={o} />) : (
               <Empty icon="shirt" title="Nothing at the counter">
-                {planOf(home).hosteler ? `Drop off up to ${info.max_kg_per_order} kg free at the laundry counter.` : 'Drop off at the laundry counter. Normal prices apply.'} Your digital slip appears here straight away.
+                {customer ? 'Give the counter your mobile number when you drop off your laundry.' : planOf(home).hosteler ? `Drop off up to ${home.info.max_kg_per_order} kg free at the laundry counter.` : 'Drop off at the laundry counter. Normal prices apply.'} Your digital slip appears here straight away.
               </Empty>
             )}
           </section>
-          <button className="id-qr-btn" onClick={() => go('myqr')}>
+          {!customer && <button className="id-qr-btn" onClick={() => go('myqr')}>
             <Icon name="qr" size={22} />
             <span><b>Show my ID at the counter</b><small>Staff scan this to find you instantly</small></span>
             <Icon name="next" size={18} />
-          </button>
+          </button>}
         </>
       )}
       </div>
@@ -163,7 +176,7 @@ function HomePage({ home, pending, onOpenCodes }: { home: Home; pending?: Pendin
       {info.dropoff_from && <p className="timings-line"><Icon name="clock" size={16} />Give laundry {t12(info.dropoff_from)}–{t12(info.dropoff_to!)} · Collect {t12(info.pickup_from!)}–{t12(info.pickup_to!)}</p>}
       {home.due > 0 && <PayDue amount={home.due} info={info} orders={open.filter(o => o.payment_status === 'DUE')} />}
 
-      {p.status === 'ACTIVE' && planOf(home).hosteler && <MonthUsage usage={usage} info={info} />}
+      {customer ? <CustomerPrices home={home} /> : p.status === 'ACTIVE' && planOf(home).hosteler && <MonthUsage usage={home.usage} info={home.info} />}
 
       {home.announcements.length > 0 && (
         <section className="notices" aria-label="Notices from the laundry">
@@ -247,7 +260,7 @@ function PayDue({ amount, info, orders }: { amount: number; info: Home['info']; 
   );
 }
 
-function MonthUsage({ usage, info }: { usage: Usage; info: Home['info'] }) {
+function MonthUsage({ usage, info }: { usage: Usage; info: StudentHome['info'] }) {
   const pct = usage.kg_limit ? Math.min(100, (usage.kg / usage.kg_limit) * 100) : 0;
   return (
     <section className="usage" aria-label="This month">
@@ -265,7 +278,7 @@ function MonthUsage({ usage, info }: { usage: Usage; info: Home['info'] }) {
 
 /* ------------------------------------------------------------------ slip */
 
-function Slip({ id, cached, close }: { id: number; cached?: Order[]; close: () => void }) {
+function Slip({ id, cached, close, customer }: { customer:boolean; id: number; cached?: Order[]; close: () => void }) {
   const o = useLoad(async () => { const r = await api<Order & { server_time?: number }>(`/me/orders/${id}`); noteServerTime(r.server_time); return r; }, [id], { every: 20_000 });
   const order = o.data ?? cached?.find(x => x.id === id);
   const live = order && ['RECEIVED', 'WASHING', 'READY'].includes(order.status);
@@ -285,7 +298,7 @@ function Slip({ id, cached, close }: { id: number; cached?: Order[]; close: () =
             {live && order.qr_key ? (
               <div className="slip-qr"><SlipQr orderId={order.id} slipKey={order.qr_key} size={220} /></div>
             ) : live ? (
-              <p className="slip-noqr">The QR could not load. Pull down to refresh, or update the app. At the counter you can also give your basket card no. and show your ID card.</p>
+              <p className="slip-noqr">The QR could not load. Pull down to refresh, or update the app. {customer ? 'Give staff your mobile and order number at the counter.' : 'At the counter you can also give your basket card no. and show your ID card.'}</p>
             ) : (
               <div className={`slip-stamp ${order.status === 'CANCELLED' ? 'void' : ''}`}>{order.status === 'CANCELLED' ? 'Cancelled' : `Collected ${when(order.delivered_at, 'short')}`}</div>
             )}
@@ -294,7 +307,7 @@ function Slip({ id, cached, close }: { id: number; cached?: Order[]; close: () =
               <div><dt>Weight</dt><dd>{kg(order.weight_kg)}</dd></div>
               <div><dt>Given in</dt><dd>{when(order.received_at, 'short')}</dd></div>
               <div><dt>{order.status === 'READY' || order.ready_at ? 'Ready' : 'Expected'}</dt><dd>{when(order.ready_at || order.expected_at, 'short')}</dd></div>
-              <div><dt>Room</dt><dd>{order.room_no}, {order.hostel_name}</dd></div>
+              {!customer && <div><dt>Room</dt><dd>{order.room_no}, {order.hostel_name}</dd></div>}
               <div><dt>Service</dt><dd>{order.service_name || 'Wash & fold'}{order.service === 'EXPRESS' ? ', express' : ''}</dd></div>
               {order.amount > 0 && <div className="wide"><dt>Amount</dt><dd>{rupees(order.amount)} <PayPill o={order} />{order.charge_note ? <small>{order.charge_note}</small> : null}</dd></div>}
               {order.note && <div className="wide"><dt>Note</dt><dd>{order.note}</dd></div>}
@@ -303,11 +316,11 @@ function Slip({ id, cached, close }: { id: number; cached?: Order[]; close: () =
             <SlipConfirmations order={order} />
             {order.events && (
               <ol className="slip-timeline">
-                {order.events.map((e, i) => <li key={i}><b>{eventLabel(e.type)}</b><span>{when(e.at, 'short')}{e.by_name && e.by_role !== 'STUDENT' ? `, by ${e.by_name}` : ''}</span></li>)}
+                {order.events.map((e, i) => <li key={i}><b>{eventLabel(e.type, customer ? 'customer' : 'student')}</b><span>{when(e.at, 'short')}{e.by_name && e.by_role !== 'STUDENT' ? `, by ${e.by_name}` : ''}</span></li>)}
               </ol>
             )}
           </article>
-          {live && <p className="slip-help">Show this QR at the counter when you collect{order.tag_no ? `, or tell them card ${order.tag_no} and show your ID card` : ''}. The QR changes every 30 seconds, so a screenshot or a photo of it won't work.</p>}
+          {live && <p className="slip-help">Show this QR at the counter when you collect{order.tag_no ? `, or tell them card ${order.tag_no}${customer?'':' and show your ID card'}` : ''}. The QR changes every 30 seconds, so a screenshot or a photo of it won't work.</p>}
           <Button icon="help" block onClick={() => go(`help/new/${order.id}`)}>Report a problem with this order</Button>
         </>
       )}
@@ -396,10 +409,10 @@ function SlipConfirmations({ order }: { order: Order }) {
   );
 }
 
-export function eventLabel(t: string) {
+export function eventLabel(t: string, member = 'student') {
   return ({ RECEIVED: 'Received at counter', WASHING: 'Washing started', READY: 'Ready for pickup', DELIVERED: 'Handed over', CANCELLED: 'Cancelled', PAID: 'Payment received', PAYMENT_WAIVED: 'Payment waived', CORRECTED: 'Details corrected',
-    DROPOFF_SIGNED: 'Drop-off confirmed by student', DROPOFF_DISPUTED: 'Student reported a problem with the drop-off', DROPOFF_RESET: 'Student must confirm again',
-    PICKUP_SIGNED: 'Collection confirmed by student', PICKUP_DISPUTED: 'Student reported a problem at collection' } as Record<string, string>)[t] ?? t;
+    DROPOFF_SIGNED: `Drop-off confirmed by ${member}`, DROPOFF_DISPUTED: 'Problem reported at drop-off', DROPOFF_RESET: 'Drop-off needs confirmation again',
+    PICKUP_SIGNED: `Collection confirmed by ${member}`, PICKUP_DISPUTED: 'Problem reported at collection' } as Record<string, string>)[t] ?? t;
 }
 
 /* ---------------------------------------------------------------- orders */
@@ -432,19 +445,31 @@ function MyOrders() {
 
 /* ------------------------------------------------------------------ help */
 
+function CustomerPrices({ home }: { home: CustomerHome }) {
+  if (!home.services?.length) return null;
+  return <section className="customer-prices">
+    <h2>Services and prices</h2>
+    <table className="price-list"><thead><tr><th>Service</th><th className="num">Rate</th></tr></thead><tbody>
+      {home.services.map(service => <tr key={service.id}><td>{service.name}</td><td className="num">{rupees(service.rate)} / {service.unit === 'KG' ? 'kg' : 'piece'}</td></tr>)}
+    </tbody></table>
+    {home.info.express_enabled && <p>Express service adds {rupees(home.info.express_fee)} per order.</p>}
+  </section>;
+}
+
 function Help({ home }: { home: Home }) {
+  const customer = isCustomerHome(home);
   const [, sub, orderId] = useRoute();
   const list = useLoad(() => api<{ rows: Complaint[]; categories: string[] }>('/me/complaints'), []);
   return (
     <div className="st-page">
       <h1>Help</h1>
       <Button tone="primary" icon="plus" block onClick={() => go('help/new')} disabled={home.profile.status !== 'ACTIVE'}>Report a problem</Button>
-      <a className="guide-link" href="guide/students.html"><Icon name="help" size={20} /><span><b>How to use Everjoy</b><small>Step-by-step guide with pictures</small></span><Icon name="next" size={18} /></a>
+      {!customer && <a className="guide-link" href="guide/students.html"><Icon name="help" size={20} /><span><b>How to use Everjoy</b><small>Step-by-step guide with pictures</small></span><Icon name="next" size={18} /></a>}
       <h2 className="sub">My complaints</h2>
       {!list.data ? (list.error ? <ErrorNote error={list.error} retry={list.reload} /> : <Loading />) : !list.data.rows.length
         ? <p className="muted">No complaints. If clothes go missing or come back damaged, report it here with the order number.</p>
         : <div className="complaints">{list.data.rows.map(c => <ComplaintCard key={c.id} c={c} />)}</div>}
-      {!!home.services?.length && <>
+      {!customer && !!home.services?.length && <>
         <h2 className="sub">Services and prices</h2>
         <table className="price-list">
           <thead><tr><th>Service</th><th className="num">{planOf(home).hosteler ? 'Your price' : 'Price'}</th></tr></thead>
@@ -460,10 +485,10 @@ function Help({ home }: { home: Home }) {
       </>}
       <h2 className="sub">Good to know</h2>
       <dl className="faq">
-        <dt>How much can I give at once?</dt><dd>{kg(home.info.max_kg_per_order)} per order is free with the hostel plan.{home.info.allow_paid_extra !== false && home.info.extra_rate_per_kg ? ` If your clothes weigh more, you can pay ${rupees(home.info.extra_rate_per_kg)} per extra kg or take some back.` : ' Heavier loads need a second order.'} Staff weigh and count your clothes, and the slip appears on your phone.</dd>
+        {!customer && <><dt>How much can I give at once?</dt><dd>{kg(home.info.max_kg_per_order)} per order is free with the hostel plan.{home.info.allow_paid_extra !== false && home.info.extra_rate_per_kg ? ` If your clothes weigh more, you can pay ${rupees(home.info.extra_rate_per_kg)} per extra kg or take some back.` : ' Heavier loads need a second order.'} Staff weigh and count your clothes, and the slip appears on your phone.</dd></>}
         <dt>Can I pay by UPI?</dt><dd>{home.info.upi_id || home.info.has_upi_qr ? 'Yes. Tap “Pay by UPI” on Home to see the QR, pay, and show the payment screen at the counter. Cash also works.' : 'Pay in cash at the counter.'}</dd>
-        <dt>My phone is dead at pickup</dt><dd>Tell staff your order number and show your ID card. They can find the order without the QR.</dd>
-        <dt>I forgot my password</dt><dd>Tap “Forgot your password?” on the sign-in page to get a code by university email, or ask at the counter for a temporary password.</dd>
+        <dt>My phone is dead at pickup</dt><dd>{customer ? 'Give staff the mobile number on your account and your order number.' : 'Tell staff your order number and show your ID card. They can find the order without the QR.'}</dd>
+        <dt>I forgot my password</dt><dd>Tap “Forgot your password?” on the sign-in page to get a code at your registered email address.</dd>
         <dt>Counter timings</dt><dd>{home.info.dropoff_from ? <>Give laundry: {t12(home.info.dropoff_from)}–{t12(home.info.dropoff_to!)}. Collect: {t12(home.info.pickup_from!)}–{t12(home.info.pickup_to!)}. </> : null}{home.info.counter_hours}</dd>
       </dl>
       {sub === 'new' && list.data && <NewComplaint categories={list.data.categories} orderId={orderId} close={() => back('help')} onDone={() => { void list.reload(); back('help'); }} />}
@@ -529,6 +554,7 @@ function NewComplaint({ categories, orderId, close, onDone }: { categories: stri
 
 function Profile({ home, onSaved, onSignOut, user, onUser }: { home: Home; onSaved: () => void; onSignOut: () => void; user: User; onUser: (u: User) => void }) {
   const [, sub] = useRoute();
+  if (isCustomerHome(home)) return <CustomerAccount profile={home.profile} onSignOut={onSignOut} user={user} onUser={onUser} onSaved={onSaved} sub={sub}/>;
   const p = home.profile;
   const status: Record<string, ReactNode> = { ACTIVE: 'Approved', PENDING: 'Waiting for approval', REJECTED: 'Needs a fix', SUSPENDED: 'On hold' };
   return (
@@ -555,6 +581,44 @@ function Profile({ home, onSaved, onSignOut, user, onUser }: { home: Home; onSav
       {sub === 'password' && <Sheet title="Change password" onClose={() => back('me')} size="sm"><ChangePassword user={user} onDone={u => { onUser(u); back('me'); }} /></Sheet>}
     </div>
   );
+}
+
+function CustomerAccount({ profile, user, onUser, onSaved, onSignOut, sub }: {
+  profile:CustomerProfile; user:User; onUser:(u:User)=>void; onSaved:()=>void; onSignOut:()=>void; sub?:string;
+}) {
+  return <div className="st-page">
+    <h1>Profile</h1>
+    <ProfilePhoto p={profile} onSaved={onSaved}/>
+    <dl className="profile-card">
+      <div><dt>Name</dt><dd>{profile.name}</dd></div>
+      <div><dt>Mobile</dt><dd>{profile.mobile}</dd></div>
+      <div><dt>Email</dt><dd>{profile.email}{profile.email_verified_at && <small>Verified</small>}</dd></div>
+      <div><dt>Address</dt><dd>{profile.address}</dd></div>
+    </dl>
+    <div className="menu-list">
+      <button onClick={()=>go('me/edit')}><Icon name="edit"/><span>Edit name and address</span><Icon name="next" size={18}/></button>
+      <button onClick={()=>go('me/password')}><Icon name="lock"/><span>Change password</span><Icon name="next" size={18}/></button>
+      <button className="danger" onClick={onSignOut}><Icon name="logout"/><span>Sign out</span></button>
+    </div>
+    {sub==='edit' && <CustomerProfileForm profile={profile} close={()=>back('me')} onSaved={()=>{onSaved();back('me');}}/>}
+    {sub==='password' && <Sheet title="Change password" onClose={()=>back('me')} size="sm"><ChangePassword user={user} onDone={u=>{onUser(u);back('me');}}/></Sheet>}
+  </div>;
+}
+
+function CustomerProfileForm({profile,close,onSaved}: {profile:CustomerProfile;close:()=>void;onSaved:()=>void}) {
+  const [name,setName] = useState(profile.name);
+  const [address,setAddress] = useState(profile.address);
+  const {busy,error,submit} = useFormAction();
+  async function save(e:FormEvent) {
+    e.preventDefault();
+    const result=await submit(()=>api('/me/profile',{method:'PATCH',body:{name,address}}),'Profile saved');
+    if (result !== undefined) onSaved();
+  }
+  return <Sheet title="Edit profile" onClose={close} size="sm"><form className="stack" onSubmit={save}>
+    <Field label="Full name"><input autoComplete="name" required minLength={2} maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></Field>
+    <Field label="Address"><textarea autoComplete="street-address" required minLength={3} maxLength={300} value={address} onChange={e=>setAddress(e.target.value)}/></Field>
+    {error && <ErrorNote error={error}/>}<Button tone="primary" busy={busy}>Save changes</Button>
+  </form></Sheet>;
 }
 
 function EditProfile({ p, close, onSaved }: { p: Student; close: () => void; onSaved: () => void }) {
@@ -626,9 +690,10 @@ function Inbox({ close }: { close: () => void }) {
 }
 
 /** Profile photo: the student adds it until approval; afterwards it is locked and only the counter changes it. */
-function ProfilePhoto({ p, onSaved }: { p: Student; onSaved: () => void }) {
+function ProfilePhoto({ p, onSaved }: { p: Student | CustomerProfile; onSaved: () => void }) {
   const { busy, run } = useAction();
-  const locked = p.status === 'ACTIVE' && !!p.photo;
+  const customer = 'account_type' in p && p.account_type === 'CUSTOMER';
+  const locked = !customer && p.status === 'ACTIVE' && !!p.photo;
   const pick = async (file: File | undefined) => {
     if (!file) return;
     const small = await shrinkPhoto(file, 900);
@@ -641,7 +706,7 @@ function ProfilePhoto({ p, onSaved }: { p: Student; onSaved: () => void }) {
       <Avatar name={p.name} photo={p.photo} size={88} />
       <div className="stack">
         {locked ? <p className="muted small">Your photo is checked by the counter. To change it, ask at the counter.</p> : <>
-          <p className="muted small">{p.photo ? 'Staff compare this with your face at the counter.' : 'Add a clear photo of your face. Staff compare it with you at the counter.'}</p>
+          <p className="muted small">{customer ? 'Profile photo (optional)' : p.photo ? 'Staff compare this with your face at the counter.' : 'Add a clear photo of your face. Staff compare it with you at the counter.'}</p>
           <label className={`btn btn-quiet btn-sm${busy ? ' is-busy' : ''}`}>
             <Icon name="camera" size={18} /><span>{p.photo ? 'Change photo' : 'Add photo'}</span>
             <input type="file" accept="image/*" capture="user" hidden onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
