@@ -1,4 +1,5 @@
 import { OfficeStudentForm, type ClaimCode } from './add-student';
+import { InvoiceItems, InvoiceSummary, blankLine, type InvoiceLine, type InvoiceQuote } from './invoice';
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Announcement, Hostel, api, ApiError, Order, Service, Student, User } from './api';
 import { selectedWorkspace, selectWorkspace } from './platform';
@@ -138,10 +139,9 @@ function Tab({ to, icon, label, on, badge, alert }: { to: string; icon: IconName
 
 /* --------------------------------------------------------------- counter */
 
-type Quote = { within_kg: number; extra_kg: number; amount: number; plan: { hosteler: boolean; label: string }; service: { id: number; name: string; unit: 'KG' | 'PIECE'; rate: number };
-  breakdown: { service: number; extra: number; express: number }; charge_note: string | null; expected_at: string; usage_after: { orders: number; kg: number; order_limit: number; kg_limit: number } };
+type Quote = InvoiceQuote & { expected_at:string };
 /** The server's answer when an order is over a free limit: remove kg, or (if allowed) charge for them. */
-type OverLimit = { code: 'OVER_LIMIT'; extra_kg: number; keep_kg: number; can_charge: boolean; extra_charge?: number; rate?: number };
+type OverLimit = { lineIndex:number; code: 'OVER_LIMIT'; extra_kg: number; keep_kg: number; can_charge: boolean; extra_charge?: number; rate?: number };
 
 function Counter({ settings, services, onCreated, openOrder, openStudent, pending, notices }: { settings?: OpsSettings; services: Service[]; onCreated: () => void; openOrder: (id: number) => void; openStudent: (id: number) => void; pending: number; notices: Announcement[] }) {
   const [student, setStudent] = useState<CounterStudent | null>(null);
@@ -245,9 +245,7 @@ function WalkIn({ defaultMobile, onFound, onCancel }: { defaultMobile: string; o
 function OrderForm({ student, settings, services, onChangeStudent, onStudent, onCreated, openOrder, openStudent }: {
   student: CounterStudent; settings?: OpsSettings; services: Service[]; onChangeStudent: () => void; onStudent: (s: CounterStudent) => void; onCreated: (o: Order) => void; openOrder: (id: number) => void; openStudent: (id: number) => void;
 }) {
-  const [serviceId, setServiceId] = useState<number | null>(services[0]?.id ?? null);
-  const [weight, setWeight] = useState('');
-  const [count, setCount] = useState('');
+  const [items,setItems]=useState<InvoiceLine[]>([blankLine(services[0]?.id)]);
   const [express, setExpress] = useState(false);
   const [note, setNote] = useState('');
   const [tag, setTag] = useState('');
@@ -258,54 +256,45 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
   const rid = useRef(requestId());
   const { busy, error, setError, submit } = useFormAction();
   const approve = useAction();
-  const max = settings?.max_kg_per_order ?? 7;
-  const service = services.find(x => x.id === serviceId) ?? services[0];
-  useEffect(() => { if (serviceId === null && services[0]) setServiceId(services[0].id); }, [services, serviceId]);
-  const needsWeight = !service || service.unit === 'KG' || !!service.uses_allowance;
-  const w = Number(weight);
-  const c = Number(count);
-  const ready = c > 0 && (!needsWeight || w > 0);
-  const hosteler = student.plan.hosteler;
-  const freeKg = hosteler && !!service?.uses_allowance;
-  const weightRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (student.status === 'ACTIVE') weightRef.current?.focus(); }, [student.status]);
-  // A different weight or service is a new question: ask again before charging extra.
-  useEffect(() => { setAcceptExtra(false); }, [w, serviceId, student.id]);
-
-  const body = () => ({ studentId: student.id, serviceId: service?.id, weightKg: needsWeight ? w : (w || 0), clothesCount: c, express, acceptExtra, tagNo: tag });
-  const cardNeeded = !!settings?.card_required;
-  // Live rule check: the same server function that saves the order.
-  useEffect(() => {
-    setQuote(null); setQuoteError(''); setOver(null);
-    if (!ready || student.status !== 'ACTIVE' || !service) return;
-    const t = setTimeout(() => {
-      api<Quote>('/ops/quote', { body: body() }).then(setQuote).catch((e: ApiError) => {
-        if (e.details?.code === 'OVER_LIMIT') setOver(e.details as OverLimit);
+  const hosteler=student.plan.hosteler;
+  const c=items.reduce((total,line)=>total+line.clothesCount,0);
+  const w=items.reduce((total,line)=>total+line.weightKg,0);
+  const ready=items.every(line=>{
+    const service=services.find(row=>row.id===line.serviceId);
+    return service && line.clothesCount>0 && (service.unit!=='KG' || line.weightKg>0) && (!service.garment_rates?.length || !!line.garment);
+  });
+  const cardNeeded=!!settings?.card_required;
+  const body = () => ({ studentId:student.id,items,express,acceptExtra,tagNo:tag });
+  const quoteKey=JSON.stringify(body());
+  const [pricedKey,setPricedKey]=useState('');
+  useEffect(()=>{
+    let current=true;
+    setQuote(null); setOver(null); setQuoteError('');
+    if(!ready || student.status!=='ACTIVE') return;
+    const timer=setTimeout(()=>{
+      api<Quote>('/ops/campus/quote',{body:JSON.parse(quoteKey)}).then(r=>{
+        if(current){setQuote(r);setPricedKey(quoteKey);}
+      }).catch((e:ApiError)=>{
+        if(!current) return;
+        if(e.details?.code==='OVER_LIMIT') setOver(e.details as OverLimit);
         setQuoteError(e.message);
       });
-    }, 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [w, c, express, serviceId, acceptExtra, tag, student.id, student.status, ready]);
+    },250);
+    return ()=>{current=false;clearTimeout(timer);};
+  },[quoteKey,ready,student.status]);
 
   const take = async (e: FormEvent) => {
     e.preventDefault();
-    const o = await submit(() => api<Order>('/ops/orders', { body: { ...body(), note, requestId: rid.current } }));
+    const o = await submit(() => api<Order>('/ops/campus/orders', { body: { ...body(), note, requestId: rid.current } }));
     if (o) { rid.current = requestId(); onCreated(o); }
   };
   const approveNow = async () => {
     const r = await approve.run(() => api<CounterStudent>(`/ops/students/${student.id}/review`, { body: { decision: 'APPROVE' } }), `${student.name} approved`);
     if (r) onStudent(r);
   };
-  const keepWithin = () => { if (!over) return; setWeight(String(over.keep_kg)); setError(''); };
+  const keepWithin = () => { if (!over) return; setItems(items.map((line,i)=>i===over.lineIndex ? {...line,weightKg:over.keep_kg} : line)); setError(''); };
   const blocked = student.status !== 'ACTIVE';
   const walkIn = student.kind === 'WALKIN';
-  const price = (x: Service) => {
-    const r = hosteler ? x.hosteler_rate : x.rate;
-    const per = x.unit === 'KG' ? 'kg' : 'pc';
-    return r ? `${rupees(r)}/${per}` : hosteler && x.uses_allowance ? 'Free' : `${rupees(0)}/${per}`;
-  };
-
   return (
     <form className="order-form" onSubmit={take}>
       <div className="who">
@@ -336,27 +325,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
         <>
           <div className="of-cols">
           <div className="of-fields">
-          {services.length > 1 && (
-            <div className="service-chips" role="radiogroup" aria-label="Service">
-              {services.map(x => (
-                <button key={x.id} type="button" role="radio" aria-checked={x.id === service?.id} className={x.id === service?.id ? 'on' : ''} onClick={() => setServiceId(x.id)}>
-                  <b>{x.name}</b><small>{price(x)}</small>
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="measure">
-            <label className={`measure-box${freeKg && w > max ? ' over' : ''}${needsWeight ? '' : ' optional'}`}>
-              <span>Weight{needsWeight ? '' : ' (optional)'}</span>
-              <span className="measure-input"><input ref={weightRef} inputMode="decimal" value={weight} onChange={e => setWeight(e.target.value.replace(/[^\d.]/g, ''))} placeholder="0.0" aria-describedby="kg-hint" /><em>kg</em></span>
-              <small id="kg-hint">{freeKg ? (w > max ? `Over the ${max} kg free limit` : `Free up to ${max} kg`) : service?.unit === 'KG' ? `${price(service)}` : 'Priced per piece'}</small>
-            </label>
-            <div className="measure-box">
-              <span>Clothes</span>
-              <Stepper value={count} onChange={setCount} min={0} max={300} label="clothes" />
-              <small>{service?.unit === 'PIECE' ? `${price(service)}, count every piece` : 'Count every piece'}</small>
-            </div>
-          </div>
+          <InvoiceItems services={services} items={items} onChange={lines=>{setItems(lines);setAcceptExtra(false);}}/>
           <div className={`card-box${cardNeeded && !tag ? ' need' : ''}`}>
             <span>Basket card no.{cardNeeded ? '' : ' (optional)'}</span>
             <CardInput value={tag} onChange={setTag} />
@@ -390,24 +359,15 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
               </div>
             </div>
           ) : (
-            <div className={`verdict${quoteError ? ' bad' : quote ? (quote.amount ? ' pay' : ' ok') : ''}`} aria-live="polite">
-              {!ready ? <span>{needsWeight ? 'Enter weight and clothes count.' : 'Enter the number of pieces.'}</span>
-                : quoteError ? <span><Icon name="alert" size={18} />{quoteError}</span>
-                : !quote ? <span>Checking rules…</span>
-                : <>
-                  <b>{quote.amount ? `Collect ${rupees(quote.amount)} at pickup` : 'No charge'}</b>
-                  <span>{[
-                    quote.breakdown.service ? `${quote.service.name} ${rupees(quote.breakdown.service)}` : '',
-                    quote.extra_kg ? `${kg(quote.extra_kg)} over the free limit ${rupees(quote.breakdown.extra)}` : '',
-                    quote.breakdown.express ? `express ${rupees(quote.breakdown.express)}` : '',
-                  ].filter(Boolean).join(', ') || (freeKg ? 'Within the free limit.' : quote.service.name)}</span>
-                  <span>Ready by {when(quote.expected_at, 'short')}</span>
-                  {acceptExtra && <button type="button" className="link-btn" onClick={() => setAcceptExtra(false)}>Don’t charge, change the weight</button>}
-                </>}
-            </div>
+            <>
+              {quoteError && <ErrorNote error={quoteError}/>}
+              <InvoiceSummary quote={quote && pricedKey===quoteKey ? quote : null}/>
+              {quote && <small>Ready by {when(quote.expected_at,'short')}</small>}
+              {acceptExtra && <button type="button" className="link-btn" onClick={()=>setAcceptExtra(false)}>Change extra weight</button>}
+            </>
           )}
           {error && <ErrorNote error={error} />}
-          <Button tone="primary" size="lg" block busy={busy} disabled={!quote || !!quoteError || (cardNeeded && !tag)}>Take order{tag ? ` on card ${tag}` : ''}: {c || 0} clothes{w ? `, ${kg(w)}` : ''}</Button>
+          <Button tone="primary" size="lg" block busy={busy} disabled={!quote || pricedKey!==quoteKey || !!quoteError || (cardNeeded && !tag)}>Take order{tag ? ` on card ${tag}` : ''}: {c || 0} clothes{w ? `, ${kg(w)}` : ''}</Button>
           </div>
           </div>
         </>

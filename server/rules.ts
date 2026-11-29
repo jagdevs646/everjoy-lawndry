@@ -493,22 +493,24 @@ export function planStatus(s: { kind: string; valid_until: string | null; valid_
 /** How an existing order was priced when it was taken (used when correcting it). */
 export type PriceSnapshot = { hosteler: boolean; rate: number | null; unit: 'KG' | 'PIECE' | null };
 
-export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: PriceSnapshot) {
+export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: PriceSnapshot, invoice?: {
+  settings: Settings; student: StudentRow; service: Service; usage: Awaited<ReturnType<typeof monthUsage>>; withinUsed: number; cardChecked: boolean;
+}) {
   const input = orderInput.parse(raw);
-  const s = await getSettings();
+  const s = invoice?.settings ?? await getSettings();
   if (currentWorkspace().status === 'PAUSED') throw new HttpError(409, 'This workspace is paused for new orders.');
-  const student = await studentForOrder(input.studentId);
+  const student = invoice?.student ?? await studentForOrder(input.studentId);
   if (student.status === 'PENDING') throw new HttpError(409, `${student.name}'s registration is not approved yet. Verify the ID card and approve first.`);
   if (!student.active) throw new HttpError(409, `${student.name}'s account is switched off (removed from the hostel list). The admin can restore it under Students → Left hostel.`);
   if (student.status !== 'ACTIVE') throw new HttpError(409, `${student.name}'s account is ${student.status.toLowerCase()}. Orders cannot be taken.`);
-  const current = await getService(input.serviceId);
+  const current = invoice?.service ?? await getService(input.serviceId);
   // A correction keeps the order's own service even if the admin has hidden it since.
   if (!current.active && !excludeOrderId) throw new HttpError(422, `${current.name} is not offered right now.`);
   const service = snapshot?.unit ? { ...current, unit: snapshot.unit } : current;
 
   // Basket card: right format, in the admin's series, and not on another order that isn't collected yet.
   const tagNo = excludeOrderId ? null : checkCard(s, input.tagNo);
-  if (tagNo) {
+  if (tagNo && !invoice?.cardChecked) {
     const busy = await cardInUse(tagNo);
     if (busy) throw new HttpError(409, `Card ${tagNo} is still on ${busy.order_no} (${busy.status.toLowerCase()}, not collected). Use another card.`, { code: 'CARD_IN_USE' });
   }
@@ -518,7 +520,7 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
   const weight = round2(input.weightKg);
   if ((service.unit === 'KG' || service.uses_allowance) && weight <= 0) throw new HttpError(422, 'Weight must be more than 0 kg.');
 
-  const usage = await monthUsage(student.id, excludeOrderId);
+  const usage = invoice?.usage ?? await monthUsage(student.id, excludeOrderId);
   if (s.max_active_orders && usage.active >= s.max_active_orders) throw new HttpError(422, `${student.name} already has ${usage.active} order(s) in progress (limit ${s.max_active_orders}). Collect them first.`);
 
   // A correction keeps the plan and price the order was taken with (the plan may have ended since).
@@ -542,7 +544,7 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
       allowed = 0;
       reasons.push(`monthly limit of ${s.monthly_order_limit} free orders reached`);
     }
-    allowed = Math.max(0, round2(allowed));
+    allowed = Math.max(0, round2(allowed - (invoice?.withinUsed ?? 0)));
     within = Math.min(weight, allowed);
     extra = round2(weight - within);
     if (extra > 0) {

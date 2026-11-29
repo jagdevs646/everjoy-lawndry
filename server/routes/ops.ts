@@ -14,8 +14,11 @@ import { announcementsFor, complaintDetail, findOrderByCode, listComplaints, lis
 import { awaitingSql, codeKey, dayKey, handle, HttpError, MAX_ID, nowIso, parse, startOfLocalDayIso, zDate, zId, zText } from '../util.js';
 import { normaliseLogin, zIdCard, zMobile, zRoom } from './public.js';
 
+import { campusInvoices } from '../campus-invoices.js';
+
 export const router = Router();
 router.use('/ops', requireRole('STAFF', 'ADMIN'));
+router.use('/ops/campus', campusInvoices);
 
 const actor = (req: unknown) => (req as AuthedRequest).user;
 const isAdmin = (req: unknown) => actor(req).role === 'ADMIN';

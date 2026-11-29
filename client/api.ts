@@ -41,7 +41,7 @@ export type Student = {
   pending_hostel_id?: number | null; pending_hostel_name?: string | null; pending_room_no?: string | null; change_requested_at?: string | null;
 };
 export type Plan = { hosteler: boolean; label: string };
-export type Service = { id: number; name: string; unit: 'KG' | 'PIECE'; rate: number; hosteler_rate: number; uses_allowance: number; active: number; sort: number };
+export type Service = { garment_rates?: { name:string; rate:number }[]; id: number; name: string; unit: 'KG' | 'PIECE'; rate: number; hosteler_rate: number; uses_allowance: number; active: number; sort: number };
 export type PaymentInfo = { upi_id: string; upi_name: string; has_upi_qr: boolean };
 /** The server asks for the code it emailed before signing in. */
 export type OtpStart = { otp_required: true; challenge: string; email_hint: string; purpose: 'LOGIN' | 'CLAIM' | 'SIGNUP' | 'EMAIL' | 'RESET' };

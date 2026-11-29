@@ -802,6 +802,7 @@ const Row = ({ k, v, warn }: { k: string; v: ReactNode; warn?: boolean }) => <di
 /* --------------------------------------------------------------- settings */
 
 type Settings = {
+  gst_rate:number;
   max_kg_per_order: number; max_active_orders: number; monthly_order_limit: number; monthly_kg_limit: number; allow_paid_extra: boolean;
   extra_rate_per_kg: number; express_enabled: boolean; express_fee: number; regular_turnaround_hours: number; express_turnaround_hours: number;
   pay_before_pickup: boolean; upi_id: string; upi_name: string; upi_qr_file?: string; semester_start: string; semester_end: string; counter_hours: string;
@@ -931,6 +932,7 @@ function Settings({ retail }: { retail:boolean }) {
           <div className="settings-cards">
             <section className="ad-card settings-group">
               <h2>Payments</h2>
+              <Field label="Invoice GST rate (%)" hint="Applied to new invoices in this workspace. Set 0 to add no GST."><input type="number" min="0" max="100" step="0.01" value={draft.gst_rate ?? 0} onChange={num('gst_rate')} /></Field>
               <Switch checked={draft.pay_before_pickup} onChange={v => setDraft({ ...draft, pay_before_pickup: v })} label="Payment needed before pickup" hint="Staff cannot hand over clothes while money is due" />
               <div className="field-grid">
                 <Field label="UPI ID" hint="Used for the “Open UPI app” button, and for a QR if no image is uploaded"><input value={draft.upi_id} onChange={text('upi_id')} placeholder="e.g. everjoylaundry@okaxis" /></Field>
@@ -1070,7 +1072,7 @@ function Services({ retail }: { retail:boolean }) {
   return (
     <section className="ad-card settings-group">
       <div className="row-between"><h2>Services and prices</h2><Button size="sm" icon="plus" onClick={() => setEdit('new')}>Add service</Button></div>
-      {!retail && <p className="muted small">Each service gets its own slip. “Hosteler price” is for students with a valid hostel plan; everyone else (plan ended, walk-ins) pays the normal price. Services marked “uses the free kg” are free for hostelers up to the kg limits above.</p>}
+      {!retail && <p className="muted small">“Hosteler price” is for students with a valid hostel plan; everyone else (plan ended, walk-ins) pays the normal price. Services marked “uses the free kg” are free for hostelers up to the kg limits above.</p>}
       {!list.data ? <Loading /> : (
         <table className="mini-table services-table">
           <thead><tr><th>Service</th>{!retail && <th className="num">Hosteler price</th>}<th className="num">Normal price</th><th /></tr></thead>
@@ -1093,10 +1095,11 @@ function Services({ retail }: { retail:boolean }) {
 
 function ServiceForm({ retail,s, close, onDone }: { retail:boolean; s: Service | null; close: () => void; onDone: () => void }) {
   const [f, setF] = useState({ name: s?.name ?? '', unit: s?.unit ?? 'PIECE' as 'KG' | 'PIECE', rate: String(s?.rate ?? ''), hosteler_rate: String(s?.hosteler_rate ?? ''), uses_allowance: !!s?.uses_allowance, active: s ? !!s.active : true, sort: String(s?.sort ?? 10) });
+  const [garments,setGarments] = useState((s?.garment_rates || []).map(g => ({name:g.name, rate:String(g.rate)})));
   const { busy, error, submit } = useFormAction();
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const body = { ...f, rate: Number(f.rate || 0), hosteler_rate: Number(f.hosteler_rate || 0), sort: Number(f.sort || 0) };
+    const body = { ...f, uses_allowance:f.unit==='KG' && f.uses_allowance, garment_rates:f.unit==='PIECE' ? garments.map(g=>({ name:g.name.trim(),rate:Number(g.rate) })) : [], rate: Number(f.rate || 0), hosteler_rate: Number(f.hosteler_rate || 0), sort: Number(f.sort || 0) };
     if (await submit(() => s ? api(`/admin/services/${s.id}`, { method: 'PATCH', body }) : api('/admin/services', { body }), s ? 'Service saved' : `${f.name} added`) !== undefined) onDone();
   };
   return (
@@ -1108,7 +1111,16 @@ function ServiceForm({ retail,s, close, onDone }: { retail:boolean; s: Service |
           {!retail && <Field label="Hosteler price (₹)"><input type="number" min="0" step="0.5" value={f.hosteler_rate} onChange={e => setF({ ...f, hosteler_rate: e.target.value })} /></Field>}
           <Field label="Normal price (₹)"><input type="number" min="0" step="0.5" value={f.rate} onChange={e => setF({ ...f, rate: e.target.value })} /></Field>
         </div>
-        {!retail && <Switch checked={f.uses_allowance} onChange={v => setF({ ...f, uses_allowance: v })} label="Uses the free kg" hint="Weight counts toward the per-order and monthly free kg for hostelers" />}
+        {f.unit==='PIECE' && <fieldset className="stack"><legend>Garment prices</legend>
+          <small>When listed, each garment uses its own per-piece price for every customer.</small>
+          {garments.map((g,i)=><div key={i} className="stack">
+            <Field label="Garment"><input required maxLength={60} value={g.name} onChange={e=>setGarments(garments.map((v,j)=>i===j?{...v,name:e.target.value}:v))}/></Field>
+            <Field label="Price per piece (₹)"><input required type="number" min="0" step="0.01" value={g.rate} onChange={e=>setGarments(garments.map((v,j)=>i===j?{...v,rate:e.target.value}:v))}/></Field>
+            <Button type="button" size="sm" onClick={()=>setGarments(garments.filter((_,j)=>i!==j))}>Remove garment</Button>
+          </div>)}
+          <Button type="button" icon="plus" onClick={()=>setGarments([...garments,{name:'',rate:''}])}>Add garment price</Button>
+        </fieldset>}
+        {!retail && f.unit==='KG' && <Switch checked={f.uses_allowance} onChange={v => setF({ ...f, uses_allowance: v })} label="Uses the free kg" hint="Weight counts toward the per-order and monthly free kg for hostelers" />}
         <Switch checked={f.active} onChange={v => setF({ ...f, active: v })} label="Offered at the counter" hint="Hide a service instead of deleting it; old slips keep its name" />
         <Field label="Order in the list" hint="Smaller numbers come first"><input type="number" min="0" max="999" value={f.sort} onChange={e => setF({ ...f, sort: e.target.value })} /></Field>
         {error && <ErrorNote error={error} />}

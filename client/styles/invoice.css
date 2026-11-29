@@ -1,0 +1,11 @@
+.invoice-items { display:grid; gap:.65rem; min-width:0 }
+.invoice-line { display:grid; gap:.6rem; min-width:0; padding:.75rem; border:1px solid currentColor; border-radius:.55rem }
+.invoice-line legend { padding:0 .3rem; font-size:.85rem; font-weight:700 }
+.counter-invoice { background:#fcf8ef; color:#282724; padding:1rem; border:1px solid #d2c8b6; border-radius:.55rem }
+.counter-invoice h2 { font-size:1.15rem; margin:0 0 .7rem }
+.counter-invoice p,.counter-invoice dl,.counter-invoice dd { margin:0 }
+.counter-invoice ul { list-style:none; padding:0 0 .65rem; margin:0 0 .65rem; border-bottom:1px solid #cec6b6 }
+.counter-invoice li,.counter-invoice dl div { display:flex; justify-content:space-between; align-items:baseline; gap:.65rem; margin:.35rem 0; overflow-wrap:anywhere }
+.counter-invoice small { display:block;color:#5b554b }
+.counter-invoice b,.counter-invoice dd { white-space:nowrap; font-variant-numeric:tabular-nums }
+.counter-invoice .invoice-total { margin-top:.65rem; padding-top:.65rem; border-top:1px solid #b9ae9a; font-size:1.125rem; font-weight:700 }
