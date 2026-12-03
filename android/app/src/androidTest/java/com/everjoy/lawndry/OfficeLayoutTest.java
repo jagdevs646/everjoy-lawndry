@@ -46,9 +46,14 @@ public class OfficeLayoutTest {
                 web.setLayoutParams(params);
             });
             waitFor(activity, "innerWidth === 1280 && document.querySelector('.demo-tag').getBoundingClientRect().width > 0");
-            assertEquals("Wide sign-in shows the swinging tag", "true", evaluate(activity,
-                "getComputedStyle(document.querySelector('.demo-tag-hanger')).animationName === 'tag-swing'"));
-            Log.i("EverjoyLayout", "Sign-in laundry tag verified at 1280 CSS px");
+            JSONArray artwork = new JSONArray(evaluate(activity,
+                "[matchMedia('(prefers-reduced-motion: reduce)').matches," +
+                "getComputedStyle(document.querySelector('.demo-tag-hanger')).animationName," +
+                "getComputedStyle(document.querySelector('.public-art')).backgroundImage]"));
+            assertEquals("Tag should honor the system motion preference",
+                artwork.getBoolean(0) ? "none" : "tag-swing", artwork.getString(1));
+            assertTrue("Wide sign-in uses the linen artwork", artwork.getString(2).contains("sign-in-linen"));
+            Log.i("EverjoyLayout", "Sign-in tag verified at 1280 CSS px with animation=" + artwork.getString(1));
 
             evaluate(activity, "(() => {" +
                 "const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;" +

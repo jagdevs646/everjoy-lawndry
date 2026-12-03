@@ -31,6 +31,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
+          disable-animations: false
           api-level: 35
           arch: x86_64
           script: |
