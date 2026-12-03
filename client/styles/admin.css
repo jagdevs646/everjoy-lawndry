@@ -533,3 +533,11 @@ html[data-theme='admin'] [hidden] { display: none !important; }
   .order-search input { min-height: 44px; }
   .admin-report-layout > .segmented { flex-wrap: wrap; }
 }
+@media (max-width: 900px) {
+  .ad-main .meter-row { min-width: 0; flex-wrap: wrap; }
+  .ad-main .meter-row .hbar { flex: 1 1 35%; }
+}
+@media (max-width: 480px) {
+  .ad-main .stack { grid-template-columns: minmax(0, 1fr); }
+  .ad-main .report-block .btn { max-width: 100%; white-space: normal; text-align: left; }
+}

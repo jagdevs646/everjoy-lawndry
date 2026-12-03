@@ -301,11 +301,12 @@ const ackText = (ack: unknown, at: unknown) => {
 router.get('/admin/export', handle(async (req, res) => {
   const r = parse(z.object({
     from: zDate.optional(), to: zDate.optional(), status: z.string().optional(), hostel: z.string().optional(),
-    payment: z.string().optional(), customerType: z.enum(['STUDENT','NON_STUDENT']).optional(), q: z.string().max(200).optional(),
+    summary: z.literal('money').optional(), payment: z.string().optional(), customerType: z.enum(['STUDENT','NON_STUDENT']).optional(), q: z.string().max(200).optional(),
   }).refine(r => !r.from || !r.to || r.from <= r.to, 'Start date must be before end date'), req.query);
-  const { rows, total } = await listOrders({ ...r, limit: 5000 });
+  if (r.summary && (!r.from || !r.to)) throw new HttpError(400, 'Choose a date range for the money report.');
+  const { rows, total } = r.summary ? { rows: [], total: 0 } : await listOrders({ ...r, limit: 5000 });
   if (total > 5000) throw new HttpError(400, 'More than 5,000 rows match. Narrow the range before exporting.');
-  if (!rows.length) throw new HttpError(404, 'No orders match these filters.');
+  if (!rows.length && !r.summary) throw new HttpError(404, 'No orders match these filters.');
   const t = (v: unknown) => (v ? new Date(String(v)).toLocaleString('en-IN', { timeZone: currentWorkspace().timezone, dateStyle: 'medium', timeStyle: 'short' }) : '');
   const sheet = (rows as Record<string, unknown>[]).reverse().map(o => ({
     'Order No': o.order_no,
@@ -338,16 +339,16 @@ router.get('/admin/export', handle(async (req, res) => {
     'Payment recorded at': t(o.paid_at),
     'Note': [o.note, o.cancel_reason].filter(Boolean).join(' · '),
   }));
-  const header = Object.keys(sheet[0]);
+  const header = Object.keys(sheet[0] ?? { 'Order No': null });
   const orderIds = (rows as {id:number}[]).map(order => order.id);
-  const lineItems = await db.all<Row>(`SELECT o.order_no, i.line_no, i.service_name, i.garment, i.unit, i.rate, i.weight_kg,
+  const lineItems = !orderIds.length ? [] : await db.all<Row>(`SELECT o.order_no, i.line_no, i.service_name, i.garment, i.unit, i.rate, i.weight_kg,
     i.clothes_count, i.within_kg, i.extra_kg, i.amount FROM invoice_items i JOIN orders o ON o.id=i.order_id
     WHERE i.order_id IN (${orderIds.map(() => '?').join(',')}) ORDER BY o.id,i.line_no`,orderIds);
   const sheets: Parameters<typeof writeXlsx>[0] = [
-    { name: 'Register', header, rows: sheet.map(o => header.map(k => (o as Record<string, unknown>)[k])) },
+    ...(rows.length ? [{ name: 'Register', header, rows: sheet.map(o => header.map(k => (o as Record<string, unknown>)[k])) }] : []),
     { name: 'Scope and filters', header: ['Field', 'Value'], rows: [
       ['Workspace', currentWorkspace().name], ['Received from', r.from || 'Any date'],
-      ['Received through', r.to || 'Any date'], ['Orders', rows.length],
+      ['Received through', r.to || 'Any date'], ...(r.summary ? [] : [['Orders', rows.length]]),
       ['Time zone for displayed timestamps', currentWorkspace().timezone],
       ...Object.entries(r).filter(([key]) => key !== 'from' && key !== 'to'),
     ] },
@@ -357,10 +358,24 @@ router.get('/admin/export', handle(async (req, res) => {
     header:['Order No','Line','Service','Garment','Unit','Unit rate (₹)','Weight (kg)','Clothes','Within allowance (kg)','Extra kg','Line amount (₹)'],
     rows:lineItems.map(i=>[i.order_no,i.line_no,i.service_name,i.garment,i.unit,i.rate,i.weight_kg,i.clothes_count,i.within_kg,i.extra_kg,i.amount]),
   });
+  if (r.summary && r.from && r.to) {
+    const [money, receipts] = await Promise.all([moneyReport(r.from, r.to), receiptsForDates(await officePlaces(), r.from, r.to)]);
+    sheets.push({ name: 'Money report', header: ['Date basis', 'Measure', 'Amount (₹)'], rows: [
+      ['Order received', 'Billed', money.billed], ['Order received', 'Paid on these orders', money.collected],
+      ['Order received', 'Cash', money.cash], ['Order received', 'UPI', money.upi],
+      ['Order received', 'Still due', money.due], ['Order received', 'Waived', money.waived],
+      ['Order received', 'Due for 0–7 days', money.due_recent], ['Order received', 'Due for 8–30 days', money.due_mid],
+      ['Order received', 'Due for over 30 days', money.due_old], ['Order received', 'Retained on cancellations', money.retained],
+      ['Order received', 'Average order value', money.average_order ?? ''], ['Order received', 'Billed per kg', money.per_kg ?? ''],
+      ['Payment recorded', 'Cash', receipts.cash], ['Payment recorded', 'UPI', receipts.upi],
+      ['Payment recorded', 'Uncategorized', receipts.unknownMethod], ['Payment recorded', 'Included from cancelled orders', receipts.retained],
+      ['All dates', 'Receipts missing a payment date', receipts.undated],
+    ] });
+  }
   const buf = await writeXlsx(sheets);
   await logActivity(actor(req).id, 'EXPORTED', 'report', null, `${r.from} → ${r.to} · ${rows.length} orders`);
   res.setHeader('Content-Type', XLSX_TYPE);
-  res.setHeader('Content-Disposition', `attachment; filename="everjoy-register-${currentWorkspace().code}-${r.from || 'all'}-to-${r.to || 'latest'}.xlsx"`);
+  res.setHeader('Content-Disposition', `attachment; filename="everjoy-${r.summary || 'register'}-${currentWorkspace().code}-${r.from || 'all'}-to-${r.to || 'latest'}.xlsx"`);
   res.send(buf);
 }));
 
