@@ -1,4 +1,5 @@
 import { currentWorkspace, workspaceId } from '../workspace-context.js';
+import { issueCustomerClaim } from '../customer-accounts.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -537,4 +538,8 @@ router.post('/ops/complaints/:id/update', handle(async (req, res) => {
     await logActivity(actor(req).id, 'COMPLAINT_UPDATED', 'complaint', id, `${b.status ?? ''} ${b.message}`.trim());
   });
   res.json(await complaintDetail(id));
+}));
+
+router.post('/ops/customers/:id/claim-code',handle(async (req,res)=>{
+  res.json(await issueCustomerClaim(parse(zId,req.params.id),actor(req).id));
 }));

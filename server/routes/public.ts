@@ -1,10 +1,11 @@
-import { workspaceId } from '../workspace-context.js';
+import { customerMobile, customerClaim, customerProfile, registerCustomer, requireRetail, type CustomerRegistration } from '../customer-accounts.js';
+import { currentWorkspace, workspaceId } from '../workspace-context.js';
 import crypto from 'node:crypto';
 import { Request, Response, Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db, insertId, logActivity } from '../db.js';
-import { AuthedRequest, clearLimit, clearSessionCookie, hit, isTrustedDevice, limited, loadUser, overLimit, startSession, trustDevice, unhit } from '../auth.js';
+import { AuthedRequest, clearLimit, clearSessionCookie, hit, isAppClient, isTrustedDevice, limited, loadUser, overLimit, startSession, trustDevice, unhit } from '../auth.js';
 import { checkStudentEmail, resendChallenge, startChallenge, studentOtpOn, useChallenge } from '../otp.js';
 import { getSettings } from '../rules.js';
 import { studentProfile } from '../queries.js';
@@ -18,6 +19,12 @@ export const zIdCard = z.string().transform(normaliseLogin).pipe(z.string().min(
 export const zMobile = z.string().transform(v => v.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')).pipe(z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number'));
 export const zRoom = z.string().trim().toUpperCase().min(1, 'Enter your room no.').max(12, 'Room no. is too long');
 export const zPassword = (min: number) => z.string().min(min, `Password must be at least ${min} characters`).max(100);
+
+function requireCustomerClient(req: Request) {
+  if (isAppClient(req) && req.get('x-ej-customer') !== '1') {
+    throw new HttpError(426, 'Update the Everjoy app or sign in on the website to use your customer account.', { code: 'UPDATE_APP' });
+  }
+}
 
 const ip = (req: { ip?: string; socket: { remoteAddress?: string } }) => req.ip || req.socket.remoteAddress || 'unknown';
 
@@ -74,7 +81,7 @@ function codeSendLimit(req: Request, kind: 'login' | 'signup') {
 
 router.post('/auth/login', handle(async (req, res) => {
   const body = parse(z.object({ loginId: z.string().trim().min(1, 'Enter your ID card no. or username').max(64, 'That ID looks too long'), password: z.string().min(1, 'Enter your password').max(128, 'That password is too long') }), req.body);
-  const loginId = normaliseLogin(body.loginId);
+  const loginId = currentWorkspace().kind==='RETAIL' ? customerMobile(body.loginId) ?? normaliseLogin(body.loginId) : normaliseLogin(body.loginId);
   const key = `login:${ip(req)}:${loginId}`;
   const ipKey = `login-ip:${ip(req)}`;              // one network guessing across many accounts (password spraying)
   const accountKey = `login-account:${loginId}`;   // per account, whatever the IP, so spoofed or rotating IPs can't guess forever
@@ -83,8 +90,10 @@ router.post('/auth/login', handle(async (req, res) => {
   // under the limit. A correct password takes its count back below.
   const window = 15 * 60_000;
   hit(key, window); hit(ipKey, window); hit(accountKey, window);
-  const u = await db.get<{ id: number; role: string; password_hash: string; active: number; token_version: number; claimable: number | null; password_expires_at: string | null; email: string | null }>(
-    'SELECT u.id, u.role, u.password_hash, u.active, u.token_version, u.password_expires_at, st.claimable, st.email FROM users u LEFT JOIN students st ON st.user_id = u.id WHERE u.login_id = ?', [loginId]);
+  const u = await db.get<{ id: number; role: string; account_type: string; password_hash: string; active: number; token_version: number; claimable: number | null; password_expires_at: string | null; email: string | null }>(
+    `SELECT u.id, u.role, u.account_type, u.password_hash, u.active, u.token_version, u.password_expires_at, st.claimable, COALESCE(c.email,st.email) AS email
+     FROM users u LEFT JOIN students st ON st.user_id=u.id LEFT JOIN customers c ON c.user_id=u.id WHERE u.login_id=?
+     ORDER BY CASE WHEN u.account_type='CUSTOMER' AND ?='RETAIL' THEN 0 WHEN u.role!='STUDENT' THEN 1 ELSE 2 END`, [loginId,currentWorkspace().kind]);
   // Always run bcrypt, even for unknown IDs, so the answer time doesn't reveal which IDs exist.
   const ok = await bcrypt.compare(body.password, u?.password_hash ?? DUMMY_HASH);
   if (!u || !ok) {
@@ -97,8 +106,10 @@ router.post('/auth/login', handle(async (req, res) => {
   if (!u.active) throw new HttpError(403, 'This account is switched off. Please contact the laundry counter.');
   clearLimit(key);
   clearLimit(accountKey);
-  // A student on a phone or browser that hasn't confirmed a code yet: email a code first.
-  if (u.role === 'STUDENT' && u.email && await studentOtpOn() && !isTrustedDevice(req, u.id, u.token_version)) {
+  const customer = u.account_type === 'CUSTOMER';
+  if (customer) requireCustomerClient(req);
+  // Email a code on a device that has not previously been confirmed.
+  if (u.role === 'STUDENT' && u.email && (customer ? (await getSettings()).student_email_otp : await studentOtpOn()) && !isTrustedDevice(req, u.id, u.token_version)) {
     codeSendLimit(req, 'login');
     return res.json(await startChallenge('LOGIN', u.email, u.id, { v: u.token_version }));
   }
@@ -109,6 +120,7 @@ const claimError = 'Check the ID and code, or ask at the counter.';
 const ticketDigest = (ticket: string) => crypto.createHash('sha256').update(ticket).digest('hex');
 
 router.post('/auth/claim', handle(async (req, res) => {
+  if (currentWorkspace().kind !== 'CAMPUS') throw new HttpError(403, 'Choose your university.');
   const b = parse(z.object({ identifier: z.string().trim().min(1).max(120), code: z.string().max(40) }), req.body);
   if (limited(`claim-ip:${ip(req)}`, 120, 3600000)) throw new HttpError(429, 'Too many tries. Wait an hour.');
   const st = await db.get<{ user_id: number; id_card_no: string; claim_hash: string; claim_expires_at: string }>(
@@ -126,6 +138,7 @@ router.post('/auth/claim', handle(async (req, res) => {
 }));
 
 router.post('/auth/claim/password', handle(async (req, res) => {
+  if (currentWorkspace().kind !== 'CAMPUS') throw new HttpError(403, 'Choose your university.');
   const b = parse(z.object({ ticket: z.string().length(64), password: zPassword(6) }), req.body);
   const hash = ticketDigest(b.ticket);
   const st = await db.get<{ user_id: number; id_card_no: string }>('SELECT user_id, id_card_no FROM students WHERE claim_ticket_hash = ? AND claim_ticket_until >= ?', [hash, nowIso()]);
@@ -136,7 +149,24 @@ router.post('/auth/claim/password', handle(async (req, res) => {
 
 const zEmail = z.string().trim().toLowerCase().max(120).email('Enter your university email address');
 
+router.post('/auth/customer-signup', handle(async (req,res) => {
+  requireRetail();
+  requireCustomerClient(req);
+  if ((req as AuthedRequest).user) throw new HttpError(409,'Sign out before creating an account.');
+  const b=parse(z.object({name:zText(2,80),mobile:zMobile,email:z.string().trim().toLowerCase().max(120).email(),address:zText(3,300),password:zPassword(6),claimCode:z.string().trim().max(40).optional()}),req.body);
+  if(limited('customer-signup:'+ip(req),60,3600000) || limited('customer-claim:'+b.mobile,8,3600000)) throw new HttpError(429,'Too many attempts. Try again later.');
+  const claim=await customerClaim(b.mobile,b.claimCode);
+  const d:CustomerRegistration={name:b.name,mobile:b.mobile,email:b.email,address:b.address,claim,passwordHash:await bcrypt.hash(b.password,10)};
+  if ((await getSettings()).student_email_otp) {
+    codeSendLimit(req,'signup');
+    return res.status(202).json(await startChallenge('CUSTOMER_SIGNUP',b.email,null,d));
+  }
+  const account=await registerCustomer(d,false);
+  return signedIn(req,res,account.id,account.version,{status:201});
+}));
+
 router.post('/auth/signup', handle(async (req, res) => {
+  if (currentWorkspace().kind !== 'CAMPUS') throw new HttpError(403, 'Choose your university.');
   // Generous: a whole campus can share one Wi-Fi IP during orientation week. Staff approval is the real gate.
   if (limited(`signup:${ip(req)}`, 120, 10 * 60_000)) throw new HttpError(429, 'Too many sign-ups from this network right now. Try again in a few minutes.');
   const b = parse(z.object({
@@ -240,20 +270,32 @@ async function claimAccount(userId: number, passwordHash: string, idCardNo: stri
  */
 router.post('/auth/forgot', handle(async (req, res) => {
   const b = parse(z.object({ loginId: z.string().trim().min(1, 'Enter your ID card no.').max(64) }), req.body);
+  const retail = currentWorkspace().kind === 'RETAIL';
+  if (retail) requireCustomerClient(req);
   if (!(await studentOtpOn())) throw new HttpError(409, 'Ask at the laundry counter. Staff can reset your password.', { code: 'ASK_COUNTER' });
   const u = await db.get<{ id: number; token_version: number; email: string | null; active: number }>(
-    `SELECT u.id, u.token_version, u.active, st.email FROM users u JOIN students st ON st.user_id = u.id WHERE u.login_id = ? AND st.claimable = 0 AND st.left_at IS NULL`, [normaliseLogin(b.loginId)]);
-  if (!u || !u.email || !u.active) throw new HttpError(404, 'No account with a university email for this ID card no. Ask at the laundry counter to reset your password.');
+    currentWorkspace().kind === 'RETAIL'
+      ? "SELECT u.id,u.token_version,u.active,c.email FROM users u JOIN customers c ON c.user_id=u.id WHERE u.login_id=? AND c.verified_at IS NOT NULL AND u.account_type='CUSTOMER'"
+      : `SELECT u.id, u.token_version, u.active, st.email FROM users u JOIN students st ON st.user_id = u.id WHERE u.login_id = ? AND st.claimable = 0 AND st.left_at IS NULL`,
+    [currentWorkspace().kind==='RETAIL' ? customerMobile(b.loginId) : normaliseLogin(b.loginId)]);
+  if (!u || !u.email || !u.active) throw new HttpError(404, retail
+    ? 'No verified email for this account. Ask at the counter.'
+    : 'No account with a university email for this ID card no. Ask at the laundry counter to reset your password.');
   codeSendLimit(req, 'login');
   res.json(await startChallenge('RESET', u.email, u.id, { v: u.token_version }));
 }));
 
 /** The student typed the code from their email. */
 router.post('/auth/otp', handle(async (req, res) => {
+  if (currentWorkspace().kind === 'RETAIL') requireCustomerClient(req);
   const b = parse(z.object({ challenge: z.string().min(10).max(80), code: z.string().trim().min(4).max(12), newPassword: zPassword(6).optional() }), req.body);
   // Each code allows only 5 tries; this per-network cap only slows mass guessing (campus Wi-Fi is shared, so it is generous).
   if (limited(`otp-check:${ip(req)}`, 300, 15 * 60_000)) throw new HttpError(429, 'Too many tries. Wait 15 minutes.');
   const c = await useChallenge(b.challenge, b.code, b.newPassword === undefined ? ['RESET'] : []);
+  if (c.purpose === 'CUSTOMER_SIGNUP') {
+    const account = await registerCustomer(c.payload as unknown as CustomerRegistration,true);
+    return signedIn(req,res,account.id,account.version,{status:201,trust:true});
+  }
   if (c.purpose === 'SIGNUP') {
     const id = await createStudent(c.payload as unknown as NewStudent, true);
     return signedIn(req, res, id, 0, { status: 201, trust: true });
@@ -267,8 +309,11 @@ router.post('/auth/otp', handle(async (req, res) => {
     if (!b.newPassword) throw new HttpError(400, 'Choose a new password.');
     const hash = await bcrypt.hash(b.newPassword, 10);
     const version = await db.tx(async () => {
-      await db.run(`UPDATE users SET password_hash = ?, must_change_password = 0, password_expires_at = NULL, token_version = token_version + 1 WHERE id IN (SELECT id FROM users) AND (id = ?)`, [hash, u.id]);
-      await logActivity(u.id, 'PASSWORD_RESET_BY_EMAIL', 'student', u.login_id);
+      const updated = await db.run(`UPDATE users SET password_hash = ?, must_change_password = 0, password_expires_at = NULL,
+        token_version = token_version + 1 WHERE id IN (SELECT id FROM users) AND id = ? AND token_version = ?`,
+        [hash, u.id, u.token_version]);
+      if (updated.changes !== 1) throw new HttpError(410, 'This code is no longer valid. Start again.');
+      await logActivity(u.id, 'PASSWORD_RESET_BY_EMAIL', currentWorkspace().kind === 'RETAIL' ? 'customer' : 'student', u.login_id);
       return (await db.get<{ token_version: number }>('SELECT token_version FROM users WHERE id = ?', [u.id]))!.token_version;
     });
     return signedIn(req, res, u.id, version, { trust: true });
@@ -287,10 +332,14 @@ router.post('/auth/otp', handle(async (req, res) => {
   }
   // LOGIN: confirming the code also confirms the email address.
   await db.run(`UPDATE students SET email_verified_at = COALESCE(email_verified_at, ?) WHERE workspace_id = ${workspaceId()} AND (user_id = ?)`, [nowIso(), u.id]);
+  if(currentWorkspace().kind === 'RETAIL' && c.purpose === 'LOGIN') {
+    await db.run('UPDATE customers SET verified_at=COALESCE(verified_at,?) WHERE workspace_id=? AND user_id=? AND email=?',[nowIso(),workspaceId(),u.id,c.email]);
+  }
   await signedIn(req, res, u.id, u.token_version, { trust: true });
 }));
 
 router.post('/auth/otp/resend', handle(async (req, res) => {
+  if (currentWorkspace().kind === 'RETAIL') requireCustomerClient(req);
   const b = parse(z.object({ challenge: z.string().min(10).max(80) }), req.body);
   if (limited(`otp-resend:${ip(req)}`, 20, 15 * 60_000)) throw new HttpError(429, 'Too many codes asked for. Wait 15 minutes.');
   res.json(await resendChallenge(b.challenge));
@@ -307,7 +356,7 @@ router.post('/auth/logout', handle(async (req, res) => {
 router.get('/auth/me', handle(async (req, res) => {
   const user = (req as AuthedRequest).user;
   if (!user) return res.json({ user: null });
-  res.json({ user, profile: user.role === 'STUDENT' ? await studentProfile(user.id) : await db.get('SELECT id, name, mobile, login_id, role FROM users WHERE id = ?', [user.id]) });
+  res.json({ user, profile: user.account_type==='CUSTOMER' ? await customerProfile(user.id) : user.role === 'STUDENT' ? await studentProfile(user.id) : await db.get('SELECT id, name, mobile, login_id, role FROM users WHERE id = ?', [user.id]) });
 }));
 
 router.post('/auth/password', handle(async (req, res) => {

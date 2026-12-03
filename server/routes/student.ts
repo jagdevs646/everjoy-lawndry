@@ -1,4 +1,5 @@
-import { workspaceId } from '../workspace-context.js';
+import { customerProfile } from '../customer-accounts.js';
+import { currentWorkspace, workspaceId } from '../workspace-context.js';
 import { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { db, insertId, logActivity } from '../db.js';
@@ -30,7 +31,14 @@ const withSlipKey = <T extends Record<string, unknown>>(o: T) => {
   return { ...rest, qr_key: token && ['RECEIVED', 'WASHING', 'READY'].includes(String(o.status)) ? slipKey(token) : null };
 };
 
+function customerOrder(row:Record<string,unknown>) {
+  const { hostel_name, room_no, id_card_no, within_kg, extra_kg, ...customer } = row;
+  return customer;
+}
+
 router.use('/me', (req, _res, next) => {
+  if (me(req).account_type==='CUSTOMER' && ['/email','/complete-profile'].includes(req.path))
+    return next(new HttpError(404,'Page not found.'));
   if (me(req).complete_profile && !['/complete-profile', '/photo', '/email'].includes(req.path))
     return next(new HttpError(403, 'Complete your profile first.'));
   next();
@@ -54,35 +62,32 @@ router.post('/me/complete-profile', handle(async (req, res) => {
 
 router.get('/me/home', handle(async (req, res) => {
   const user = me(req);
-  const profile = await studentProfile(user.id);
+  const retail = user.account_type === 'CUSTOMER';
+  const profile = retail ? await customerProfile(user.id) : await studentProfile(user.id);
   const s = await getSettings();
   const open = await db.all(`SELECT ${MY_ORDER_COLS} FROM orders WHERE student_id = ? AND status IN ('RECEIVED','WASHING','READY') ORDER BY id DESC`, [user.id]);
   const due = (await db.get<{ amount: number }>(`SELECT COALESCE(SUM(amount),0) AS amount FROM orders WHERE student_id = ? AND payment_status = 'DUE' AND status != 'CANCELLED'`, [user.id]))!.amount;
   const unread = (await db.get<{ c: number }>('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND read_at IS NULL', [user.id]))!.c;
   const openComplaints = (await db.get<{ c: number }>(`SELECT COUNT(*) AS c FROM complaints WHERE student_id = ? AND status != 'RESOLVED'`, [user.id]))!.c;
-  const usage = await monthUsage(user.id);
-  const announcements = (await announcementsFor(profile.hostel_id)).slice(0, 3);
+  const announcements = (await announcementsFor('hostel_id' in profile ? Number(profile.hostel_id) : null)).slice(0, 3);
   const services = await listServices();
-  res.json({
-    profile,
-    plan: planStatus({ kind: String(profile.kind), valid_until: (profile.valid_until as string | null) ?? null, valid_from: (profile.valid_from as string | null) ?? null }),
-    services,
-    usage,
-    open: (open as Record<string, unknown>[]).map(withSlipKey),
-    server_time: Date.now(),   // phones with a wrong clock still make a valid slip QR
-    due,
-    unread,
-    open_complaints: openComplaints,
-    announcements,
-    pending: await pendingFor(user.id),
-    info: {
-      max_kg_per_order: s.max_kg_per_order, counter_hours: s.counter_hours, upi_id: s.upi_id, upi_name: s.upi_name,
-      pay_before_pickup: s.pay_before_pickup, express_enabled: s.express_enabled, express_fee: s.express_fee,
-      monthly_kg_limit: s.monthly_kg_limit, monthly_order_limit: s.monthly_order_limit, allow_paid_extra: s.allow_paid_extra, extra_rate_per_kg: s.extra_rate_per_kg,
-      has_upi_qr: !!s.upi_qr_file,
-      dropoff_from: s.dropoff_from, dropoff_to: s.dropoff_to, pickup_from: s.pickup_from, pickup_to: s.pickup_to,
-    },
-  });
+  const orders = (open as Record<string,unknown>[]).map(withSlipKey);
+  const shared = {
+    profile, open: retail ? orders.map(customerOrder) : orders, server_time:Date.now(), due, unread,
+    open_complaints:openComplaints, announcements, pending:await pendingFor(user.id),
+  };
+  const info = {counter_hours:s.counter_hours,upi_id:s.upi_id,upi_name:s.upi_name,pay_before_pickup:s.pay_before_pickup,
+    express_enabled:s.express_enabled,express_fee:s.express_fee,has_upi_qr:!!s.upi_qr_file,
+    dropoff_from:s.dropoff_from,dropoff_to:s.dropoff_to,pickup_from:s.pickup_from,pickup_to:s.pickup_to};
+  if (retail) {
+    type PublicPrice = { id:number; name:string; unit:'KG'|'PIECE'; rate:number; garment_rates?:{name:string;rate:number}[] };
+    const prices = services.map(({ id, name, unit, rate, garment_rates }: PublicPrice) => ({ id, name, unit, rate, garment_rates }));
+    return res.json({ ...shared, workspace_name:currentWorkspace().name, info, services:prices });
+  }
+  const student = profile as Awaited<ReturnType<typeof studentProfile>>;
+  res.json({...shared,services,plan:planStatus({kind:String(student.kind),valid_until:student.valid_until as string|null,valid_from:student.valid_from as string|null}),
+    usage:await monthUsage(user.id),info:{...info,max_kg_per_order:s.max_kg_per_order, monthly_kg_limit:s.monthly_kg_limit,
+    monthly_order_limit:s.monthly_order_limit,allow_paid_extra:s.allow_paid_extra,extra_rate_per_kg:s.extra_rate_per_kg}});
 }));
 
 /**
@@ -137,7 +142,8 @@ router.get('/me/orders', handle(async (req, res) => {
   const q = parse(z.object({ limit: z.coerce.number().int().min(1).max(100).default(30), offset: z.coerce.number().int().min(0).default(0) }), req.query);
   const rows = await db.all(`SELECT ${MY_ORDER_COLS} FROM orders WHERE student_id = ? ORDER BY id DESC LIMIT ? OFFSET ?`, [user.id, q.limit, q.offset]);
   const total = (await db.get<{ c: number }>('SELECT COUNT(*) AS c FROM orders WHERE student_id = ?', [user.id]))!.c;
-  res.json({ rows: (rows as Record<string, unknown>[]).map(withSlipKey), total });
+  const orders = (rows as Record<string, unknown>[]).map(withSlipKey);
+  res.json({rows:user.account_type==='CUSTOMER' ? orders.map(customerOrder) : orders,total});
 }));
 
 router.get('/me/orders/:id', handle(async (req, res) => {
@@ -145,11 +151,20 @@ router.get('/me/orders/:id', handle(async (req, res) => {
   const id = parse(zId, req.params.id);
   const d = await orderDetail(id, { includeQr: true });
   if (d.student_id !== user.id) throw new HttpError(404, 'Order not found.');   // 404, not 403: don't confirm other students' orders exist
-  res.json({ ...withSlipKey(d), server_time: Date.now() });
+  res.json({ ...(user.account_type==='CUSTOMER' ? customerOrder(withSlipKey(d)) : withSlipKey(d)), server_time: Date.now() });
 }));
 
 router.patch('/me/profile', handle(async (req, res) => {
   const user = me(req);
+  if(user.account_type === 'CUSTOMER') {
+    const b=parse(z.object({name:zText(2,80),address:zText(3,300)}).strict(),req.body);
+    await db.tx(async()=>{
+      await db.run("UPDATE users SET name=? WHERE workspace_id=? AND id=? AND account_type='CUSTOMER'", [b.name,workspaceId(),user.id]);
+      await db.run('UPDATE customers SET address=? WHERE workspace_id=? AND user_id=?',[b.address,workspaceId(),user.id]);
+      await logActivity(user.id,'CUSTOMER_PROFILE_UPDATED','customer',user.id);
+    });
+    return res.json(await customerProfile(user.id));
+  }
   await db.tx(async () => {
     // Lock the student's row so the status read below can't change (e.g. an approval) before the update lands.
     await db.lockRow('users', user.id);
@@ -195,7 +210,7 @@ router.get('/me/complaints', handle(async (req, res) => {
 
 /** Only approved students can raise complaints (and upload photos); checked before the upload is read. */
 const activeOnly = (req: Request, _res: Response, next: NextFunction) =>
-  (req as AuthedRequest).user?.student_status === 'ACTIVE' ? next() : next(new HttpError(403, 'Your account must be approved first.'));
+  ((req as AuthedRequest).user?.account_type === 'CUSTOMER' || (req as AuthedRequest).user?.student_status === 'ACTIVE') ? next() : next(new HttpError(403, 'Your account must be approved first.'));
 
 router.post('/me/complaints', activeOnly, photoUpload.single('photo'), handle(async (req, res) => {
   const user = me(req);
@@ -235,14 +250,19 @@ router.post('/me/complaints', activeOnly, photoUpload.single('photo'), handle(as
 router.post('/me/photo', photoUpload.single('photo'), handle(async (req, res) => {
   const user = me(req);
   if (!req.file) throw new HttpError(400, 'Choose a photo.');
-  const p = await studentProfile(user.id);
-  if (p.status === 'ACTIVE' && p.photo) throw new HttpError(403, 'Your photo is locked after approval. Ask at the counter to change it.');
-  if (p.status === 'SUSPENDED') throw new HttpError(403, 'Your account is on hold.');
-  const name = await savePhoto(req.file);
-  await db.run(`UPDATE users SET photo = ? WHERE id IN (SELECT id FROM users) AND (id = ?)`, [name, user.id]);
-  if (p.photo) await db.run(`DELETE FROM files WHERE workspace_id = ${workspaceId()} AND (name = ?)`, [p.photo]);
-  await logActivity(user.id, 'PHOTO_ADDED', 'student', p.id_card_no);
-  res.json(await studentProfile(user.id));
+  const retail = user.account_type==='CUSTOMER';
+  const profile = () => retail ? customerProfile(user.id) : studentProfile(user.id);
+  await db.tx(async () => {
+    await db.lockRow('users',user.id);
+    const p=await profile();
+    if (!retail && p.status === 'ACTIVE' && p.photo) throw new HttpError(403, 'Your photo is locked after approval. Ask at the counter to change it.');
+    if (p.status === 'SUSPENDED') throw new HttpError(403, 'Your account is on hold.');
+    const name = await savePhoto(req.file!);
+    await db.run('UPDATE users SET photo=? WHERE workspace_id=? AND id=?',[name,workspaceId(),user.id]);
+    if(p.photo) await db.run('DELETE FROM files WHERE workspace_id=? AND name=?',[workspaceId(),p.photo]);
+    await logActivity(user.id, 'PHOTO_ADDED',retail?'customer':'student','id_card_no' in p ? p.id_card_no : user.id);
+  });
+  res.json(await profile());
 }));
 
 /**

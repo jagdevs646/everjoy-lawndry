@@ -126,6 +126,7 @@ export function authHeaders(): Record<string, string> {
   if (workspace) h['x-ej-workspace'] = workspace;
   if (isApp) {
     h['x-ej-client'] = 'app';
+    h['x-ej-customer'] = '1';
     if (token) h.Authorization = `Bearer ${token}`;
     if (deviceToken) h['x-ej-device'] = deviceToken;
   }

@@ -27,7 +27,7 @@ router.use('/admin', requireRole('ADMIN'));
 router.get('/announcements', handle(async (req, res) => {
   const user = (req as AuthedRequest).user;
   if (!user) throw new HttpError(401, 'Please sign in.');
-  const hostel = user.role === 'STUDENT' ? (await db.get<{ hostel_id: number }>('SELECT hostel_id FROM students WHERE user_id = ?', [user.id]))!.hostel_id : null;
+  const hostel = user.role === 'STUDENT' && !user.account_type ? (await db.get<{ hostel_id: number }>('SELECT hostel_id FROM students WHERE user_id = ?', [user.id]))!.hostel_id : null;
   res.json({ rows: await announcementsFor(hostel) });
 }));
 
@@ -230,7 +230,11 @@ router.post('/admin/announcements', handle(async (req, res) => {
   const id = await db.tx(async () => {
     const id = await insertId(`INSERT INTO announcements (workspace_id, title, body, hostel_id, expires_on, created_by, created_at) VALUES (${workspaceId()}, ?,?,?,?,?,?)`,
       [b.title, b.body, hostelId, b.expiresOn || null, actor(req).id, nowIso()]);
-    if (b.notify) {
+    if(b.notify && currentWorkspace().kind==='RETAIL') {
+      await db.run(`INSERT INTO notifications(workspace_id,user_id,title,body,created_at)
+        SELECT ?,u.id,?,?,? FROM users u JOIN customers c ON c.user_id=u.id WHERE u.active=1 AND u.account_type='CUSTOMER'`,
+        [workspaceId(),'📢 '+b.title,b.body,nowIso()]);
+    } else if (b.notify) {
       // One INSERT…SELECT: fast even for thousands of students.
       await db.run(`INSERT INTO notifications (workspace_id, user_id, title, body, created_at)
         SELECT ${workspaceId()}, s.user_id, ?, ?, ? FROM students s JOIN users u ON u.id = s.user_id WHERE s.status = 'ACTIVE' AND u.active = 1 ${hostelId ? 'AND s.hostel_id = ?' : ''}`,
