@@ -1,5 +1,6 @@
 const { _android, request } = require('playwright-core');
 const assert = require('node:assert/strict');
+const { existsSync } = require('node:fs');
 
 const app = 'com.everjoy.lawndry';
 const demo = { loginId: 'ADMIN', password: 'Everjoy@123' };
@@ -33,13 +34,18 @@ async function seed(backend) {
   return retailHeaders;
 }
 
-async function verifyInvoice(device, backend, retailHeaders) {
+async function openFreshApp(device) {
   const cleared = await device.shell('pm clear ' + app);
   assert.match(cleared.toString(), /Success/);
   await device.shell('am start -n ' + app + '/.MainActivity');
   const view = await device.webView({ pkg: app, timeout: 60_000 });
   const page = await view.page();
   page.setDefaultTimeout(20_000);
+  return page;
+}
+
+async function verifyInvoice(device, backend, retailHeaders) {
+  const page = await openFreshApp(device);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('[autocomplete=username]').fill('STAFF1');
@@ -98,6 +104,39 @@ async function verifyInvoice(device, backend, retailHeaders) {
   assert.equal(delivered.pickup_ack, 'COUNTER');
   assert.deepEqual(errors, []);
   console.log('Android WebView saved three services on one paid ₹225 retail invoice with ₹25 GST and confirmed guest pickup at the counter.');
+  return { orderNo, customerId: row.student_id };
+}
+
+async function verifyCustomer(device, backend, retailHeaders, previous) {
+  assert.ok(previous.customerId, 'Expected a customer on the saved invoice');
+  await json(await backend.put('admin/settings', { headers: retailHeaders, data: { student_email_otp: false } }));
+  const proof = await json(await backend.post('ops/customers/' + previous.customerId + '/claim-code', { headers: retailHeaders }));
+  assert.ok(proof.code, 'Expected a customer claim code');
+
+  const page = await openFreshApp(device);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.getByRole('link', { name: 'Not a student? Create a customer account' }).click();
+  await page.getByLabel('Full name').fill('Android Counter Guest');
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByLabel('Email', { exact: true }).fill('native-demo-customer@example.test');
+  await page.getByLabel('Address').fill('12 Test Street');
+  await page.getByLabel('Password', { exact: true }).fill('device-customer-password');
+  await page.getByLabel('Repeat password', { exact: true }).fill('device-customer-password');
+  const save = page.getByRole('button', { name: 'Create account', exact: true });
+  await save.click();
+  const claimField = page.getByLabel('Claim code from the counter', { exact: true });
+  await claimField.waitFor();
+  await claimField.fill(proof.code);
+  await save.click();
+  await page.locator('html[data-theme=customer] .st-home').waitFor();
+  await page.reload();
+  await page.locator('html[data-theme=customer] .st-home').waitFor();
+  assert.equal(await page.getByText('Show my ID at the counter', { exact: true }).count(), 0);
+  await page.getByRole('link', { name: 'My orders', exact: true }).click();
+  await page.getByText(previous.orderNo, { exact: true }).first().waitFor();
+  assert.deepEqual(errors, []);
+  console.log('Android WebView required the counter claim code, opened the customer theme and retained the guest invoice in order history.');
 }
 
 async function run() {
@@ -109,7 +148,8 @@ async function run() {
   });
   try {
     const retailHeaders = await seed(backend);
-    await verifyInvoice(device, backend, retailHeaders);
+    const previous = await verifyInvoice(device, backend, retailHeaders);
+    if (existsSync('server/customer-accounts.ts')) await verifyCustomer(device, backend, retailHeaders, previous);
   } finally {
     await backend.dispose();
     await device.close();
