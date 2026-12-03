@@ -59,18 +59,18 @@ function IntakeHeatmap({slots}:{slots:number[][]}) {
   </section>;
 }
 
-export function ManagerStats({from,to}:{from:string;to:string}) {
+export function ManagerStats({from,to,view}:{from:string;to:string;view:'operations'|'people'|'business'}) {
   const metrics=useLoad(()=>api<Metrics>('/admin/manager-metrics?'+new URLSearchParams({from,to})),[from,to]);
   const m=metrics.data;
   if(!m) return metrics.error?<ErrorNote error={metrics.error} retry={metrics.reload}/>:<Loading/>;
   return <>
-    {m.campuses.length>0 && <><CampusComparison data={m}/><CampusPlans campuses={m.campuses}/></>}
-    <div className="ad-grid">
-      <section className="ad-card"><h2>Order quality</h2>
+    {view === 'business' && m.campuses.length>0 && <><CampusComparison data={m}/><CampusPlans campuses={m.campuses}/></>}
+    <div className="ad-grid" hidden={view === 'people' || (view === 'business' && !m.retail)}>
+      <section className="ad-card" hidden={view !== 'operations'}><h2>Order quality</h2>
         <dl className="month-facts"><div><dt>Cancelled orders</dt><dd>{m.quality.cancelled} <small>{pct(m.quality.cancelled_rate)}</small></dd></div>
           <div><dt>Corrected orders</dt><dd>{m.quality.corrected} <small>{pct(m.quality.corrected_rate)}</small></dd></div></dl>
       </section>
-      {m.retail && <section className="ad-card"><h2>Returning customers</h2>
+      {view === 'business' && m.retail && <section className="ad-card"><h2>Returning customers</h2>
         <dl className="month-facts"><div><dt>First order this period</dt><dd>{m.retail.new_customers}</dd></div>
           <div><dt>Ordered before this period</dt><dd>{m.retail.returning}</dd></div><div><dt>Repeat customer rate</dt><dd>{pct(m.retail.repeat_rate)}</dd></div></dl>
         <p className="muted small">Repeat customers placed at least two orders by the end of the period.</p>
@@ -78,8 +78,8 @@ export function ManagerStats({from,to}:{from:string;to:string}) {
           <tbody>{m.retail.top.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.orders}</td><td>{money(c.billed)}</td></tr>)}</tbody></table>}
       </section>}
     </div>
-    <IntakeHeatmap slots={m.heatmap}/>
-    {m.staff.length>0 && <section className="ad-card"><h2>Staff by workspace</h2>
+    {view === 'operations' && <IntakeHeatmap slots={m.heatmap}/>}
+    {view === 'people' && m.staff.length>0 && <section className="ad-card"><h2>Staff by workspace</h2>
       <div className="ledger-wrap flat"><table className="ledger fit"><thead><tr><th>Workspace</th><th>Person</th><th>Orders taken</th><th>Handed over</th></tr></thead>
         <tbody>{m.staff.map(s=><tr key={s.workspace_id+'-'+s.id}><td>{s.workspace}</td><td>{s.name}</td><td>{s.taken}</td><td>{s.handed_over}</td></tr>)}</tbody>
       </table></div>

@@ -13,6 +13,7 @@ import { router as publicRoutes } from './routes/public.js';
 import { router as studentRoutes } from './routes/student.js';
 import { router as retailRoutes } from './routes/retail.js';
 import { router as opsRoutes } from './routes/ops.js';
+import { shiftRouter } from './routes/shift-close.js';
 import { router as adminRoutes } from './routes/admin.js';
 
 /** Open the database (SQLite or Postgres), create tables, load the signing secret, and seed. */
@@ -54,7 +55,7 @@ export async function createApp({ demo = false } = {}) {
   api.get('/access/workspaces', async (req, res) => { res.json({ rows: await workingLocations((req as AuthedRequest).user) }); });
   api.get('/health', (_req, res) => res.json({ ok: true }));
   api.get('/files/:name', serveFile);
-  api.use(workspaceRouter, publicRoutes, studentRoutes, retailRoutes, opsRoutes, adminRoutes);
+  api.use(workspaceRouter, publicRoutes, studentRoutes, retailRoutes, opsRoutes, adminRoutes, shiftRouter);
   api.use((_req, _res, next) => next(new HttpError(404, 'Not found.')));
   app.use('/api', api);
 

@@ -230,3 +230,6 @@ html[data-theme='staff'] h1 { font-stretch: 85%; font-weight: 800; letter-spacin
 .retail-bill { --ink:#252525; --ink-2:#433e34; --muted:#5d574b; --line:#c4bba3; --surface:#fffdf6; --surface-2:#f0e8d4; --field-bg:white; background:#fff9e9; color:#252525; padding:1rem; border:1px solid #c4bba3; border-radius:.65rem; min-width:0 }
 .retail-bill .field-label,.retail-bill .switch-text,.retail-bill .muted { color:#443d31 }
 @media(min-width:980px){html[data-device='web'] .retail-order{grid-template-columns:minmax(0,1.25fr) minmax(17rem,1fr)}}
+
+.order-balance { display: flex; justify-content: space-between; gap: 12px; padding: 12px; background: var(--warn-soft); border-radius: var(--radius-sm); color: var(--warn); }
+.order-remedies summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 650; }

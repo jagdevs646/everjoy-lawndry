@@ -68,14 +68,7 @@ export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
     <div className="public">
       <aside className="public-art" aria-hidden="true">
         <Brand />
-        <div className="demo-tag">
-          <span className="demo-tag-hole" />
-          <span className="demo-tag-no">EJ-1042</span>
-          <span className="demo-tag-line">14 clothes, 4.2 kg</span>
-          <span className="demo-tag-line">In: Mon, 10:15 AM</span>
-          <span className="demo-tag-qr"><Icon name="qr" size={54} /></span>
-        </div>
-        <p className="public-pitch">Your laundry slip lives on your phone now. No paper to carry, nothing to lose.</p>
+        <p className="public-pitch">Campus &amp; counter services</p>
       </aside>
       <main className="public-main">
         <div className="public-brand-mobile"><Brand /></div>
@@ -125,7 +118,7 @@ function SignIn({ onSignedIn, counterHours, onChooseCampus, loginOptions, loginW
   return (
     <form className="auth-card" onSubmit={submit} noValidate>
       <h1>Sign in</h1>
-      <p className="lede">Use your mobile number for a customer account, your ID card number for a student account, or your staff username.</p>
+      <p className="lede">Use your username, student ID or mobile number.</p>
       <LoginLocation options={loginOptions} value={loginWorkspace} set={onSelectWorkspace}/>
       <Field label="Mobile, ID card no. or username">
         <input value={loginId} onChange={e => setLoginId(e.target.value)} autoComplete="username" autoCapitalize="characters" spellCheck={false} required autoFocus />
@@ -133,12 +126,19 @@ function SignIn({ onSignedIn, counterHours, onChooseCampus, loginOptions, loginW
       <Field label="Password">
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
       </Field>
+      <button type="button" className="link-btn login-recovery" onClick={() => setForgot(true)}>Forgot password?</button>
       {error && <ErrorNote error={error} />}
       <Button tone="primary" size="lg" block busy={busy} disabled={!loginId || !password}>Sign in</Button>
-      <p className="auth-alt">New to Everjoy? <a href="#/register">Register with your ID card</a><br /><a href="#/claim">Have a claim code?</a><br /><a href="#/customer">Not a student? Create a customer account</a></p>
-      <p className="auth-foot"><a href="guide/students.html">New to Everjoy? Read the student guide</a></p>
-      {!isApp && <p className="auth-foot"><a href="/download.html">Get the app for Android or iPhone</a></p>}
-      <p className="auth-foot"><button type="button" className="link-btn inline" onClick={() => setForgot(true)}>Forgot your password?</button> Use an email code to reset a student or customer password. Staff and people without email access can ask at the laundry counter{counterHours ? ` (${counterHours})` : ''} or the admin.</p>
+      <details className="login-setup">
+        <summary>Create or claim an account</summary>
+        <a href="#/register">Register with your student ID</a>
+        <a href="#/claim">Use a claim code</a>
+        <a href="#/customer">Create a customer account</a>
+      </details>
+      <div className="login-links">
+        <a href="guide/students.html">Student guide</a>
+        {!isApp && <a href="/download.html">Get the app</a>}
+      </div>
     </form>
   );
 }

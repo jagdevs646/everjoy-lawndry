@@ -55,6 +55,9 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
             {o.service === 'EXPRESS' && <span className="pill express">Express</span>}
           </div>
           <StudentLine o={o} />
+          {o.payment_status === 'DUE' && <p className="order-balance">Balance due <b>{rupees(o.amount)}</b></p>}
+          {!!o.items?.length && <InvoiceSummary quote={{items:o.items, amount:o.amount, subtotal:o.subtotal ?? o.amount,
+            express_fee:o.express_fee ?? 0, gst_rate:o.gst_rate ?? 0, gst_amount:o.gst_amount ?? 0}}/>}
           <dl className="facts">
             <div><dt>Basket card</dt><dd className="big">{o.tag_no ? <span className="card-no">{o.tag_no}</span> : <span className="muted">None</span>}</dd></div>
             <div><dt>Clothes</dt><dd className="big">{o.clothes_count}{o.returned_count != null ? <small> / {o.returned_count} returned</small> : null}</dd></div>
@@ -66,8 +69,6 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
             {o.amount > 0 && !o.items?.length && <div><dt>Amount</dt><dd>{rupees(o.amount)}<small>{o.charge_note || (o.extra_kg ? `${kg(o.extra_kg)} over limit` : '')}{o.paid_ref ? ` Ref ${o.paid_ref}` : ''}</small></dd></div>}
             {o.intake_mode && <div><dt>Payment at intake</dt><dd>{o.intake_mode === 'CASH' ? 'Cash' : 'UPI'}</dd></div>}
           </dl>
-          {!!o.items?.length && <InvoiceSummary quote={{items:o.items, amount:o.amount, subtotal:o.subtotal ?? o.amount,
-            express_fee:o.express_fee ?? 0, gst_rate:o.gst_rate ?? 0, gst_amount:o.gst_amount ?? 0}}/>}
           {o.confirm_requests?.some(r => r.kind === 'PICKUP') && isOpen(o) && (
             <button type="button" className="sf-callout" onClick={() => setMode('handover')}><Icon name="lock" />A hand-over code is waiting on the {person}’s phone<Icon name="next" size={18} /></button>
           )}
@@ -81,14 +82,18 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
                   <button key={s} className={o.status === s ? 'on' : ''} disabled={busy || o.status === s || isAwaiting(o)} onClick={() => setStatus(s)}>{s === 'READY' ? 'Ready' : s[0] + s.slice(1).toLowerCase()}</button>
                 ))}
               </div>
-              <Button tone="primary" size="lg" block icon="check" onClick={() => setMode('handover')}>Hand over to {person}</Button>
+              {o.payment_status === 'DUE' && payFirst && !isAwaiting(o)
+                ? <Button tone="primary" size="lg" block icon="rupee" onClick={() => setMode('pay')}>Record payment</Button>
+                : <Button tone="primary" size="lg" block icon="check" onClick={() => setMode('handover')}>Hand over to {person}</Button>}
+              <details className="order-remedies"><summary>More order actions</summary>
               <div className="minor-actions">
-                {o.payment_status === 'DUE' && <Button size="sm" icon="rupee" onClick={() => setMode('pay')}>Record payment</Button>}
+                {o.payment_status === 'DUE' && (!payFirst || isAwaiting(o)) && <Button size="sm" icon="rupee" onClick={() => setMode('pay')}>Record payment</Button>}
+                {o.payment_status === 'DUE' && payFirst && !isAwaiting(o) && <Button size="sm" icon="check" onClick={() => setMode('handover')}>Hand over to {person}</Button>}
                 <Button size="sm" icon="tag" onClick={() => setMode('card')}>{o.tag_no ? 'Change card' : 'Add card'}</Button>
                 {!o.items?.length && (isAdmin || o.status === 'RECEIVED') && <Button size="sm" icon="edit" onClick={() => setMode('fix')}>Correct weight or count</Button>}
                 {(isAdmin || o.status === 'RECEIVED') && <Button size="sm" tone="danger" icon="x" onClick={() => setMode('cancel')}>Cancel order</Button>}
                 {isAdmin && o.payment_status === 'DUE' && <Button size="sm" onClick={() => setMode('waive')}>Waive payment</Button>}
-              </div>
+              </div></details>
             </>
           )}
           <h3 className="sub">{person === 'customer' ? 'Counter and customer confirmations' : 'Student confirmation'}</h3>
