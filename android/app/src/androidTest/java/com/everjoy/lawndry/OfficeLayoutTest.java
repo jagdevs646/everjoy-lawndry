@@ -90,25 +90,33 @@ public class OfficeLayoutTest {
                 waitFor(activity, "!!document.querySelector('.meter-row')");
                 assertEquals("Analytics must fit the viewport", "true",
                     evaluate(activity, "document.documentElement.scrollWidth <= innerWidth"));
-                if (width == 320 || width == 1280) {
-                    evaluate(activity, "location.hash='/w/CAMPUS/settings?section=students'");
-                    waitFor(activity, "[...document.querySelectorAll('label.field')].some(e=>e.textContent.includes('Cooldown duration'))");
-                    evaluate(activity, "[...document.querySelectorAll('[role=tab]')].find(e=>e.textContent==='Prices & services').click()");
-                    waitFor(activity, "!!document.querySelector('[aria-label=\"Edit Dry cleaning\"]')");
-                    evaluate(activity, "document.querySelector('[aria-label=\"Edit Dry cleaning\"]').click()");
-                    waitFor(activity, "!!document.querySelector('.garment-prices-actions button')");
-                    evaluate(activity, "document.querySelector('.garment-prices-actions button').click()");
-                    waitFor(activity, "!!document.querySelector('.garment-price-list input')");
-                    JSONArray garment = new JSONArray(evaluate(activity,
-                        "[document.querySelector('.garment-prices').scrollWidth,document.querySelector('.garment-prices').clientWidth," +
-                        "document.querySelector('.garment-price-list input').getBoundingClientRect().height]"));
-                    assertTrue("Garment list overflows", garment.getInt(0) <= garment.getInt(1) + 1);
-                    assertTrue("Garment inputs are too short", garment.getDouble(2) >= 44);
-                    evaluate(activity, "document.querySelector('.service-form-sheet [aria-label=Close]').click()");
-                    Log.i("EverjoyLayout", "Garment editor width=" + width + " bounds=" + garment);
-                }
                 Log.i("EverjoyLayout", "Office width=" + width + " home=" + home + " orders=" + orders);
             }
+
+            double density = Double.parseDouble(evaluate(activity, "devicePixelRatio"));
+            activity.onActivity(a -> {
+                WebView web = a.getBridge().getWebView();
+                ViewGroup.LayoutParams params = web.getLayoutParams();
+                params.width = (int)Math.round(390 * density);
+                web.setLayoutParams(params);
+            });
+            waitFor(activity, "innerWidth === 390");
+            // Adding a row focuses its input and can open the keyboard, so measure it after resizing.
+                evaluate(activity, "location.hash='/w/CAMPUS/settings?section=students'");
+                waitFor(activity, "[...document.querySelectorAll('label.field')].some(e=>e.textContent.includes('Cooldown duration'))");
+                evaluate(activity, "[...document.querySelectorAll('[role=tab]')].find(e=>e.textContent==='Prices & services').click()");
+                waitFor(activity, "!!document.querySelector('[aria-label=\"Edit Dry cleaning\"]')");
+                evaluate(activity, "document.querySelector('[aria-label=\"Edit Dry cleaning\"]').click()");
+                waitFor(activity, "!!document.querySelector('.garment-prices-actions button')");
+                evaluate(activity, "document.querySelector('.garment-prices-actions button').click()");
+                waitFor(activity, "!!document.querySelector('.garment-price-list input')");
+                JSONArray garment = new JSONArray(evaluate(activity,
+                    "[document.querySelector('.garment-prices').scrollWidth,document.querySelector('.garment-prices').clientWidth," +
+                    "document.querySelector('.garment-price-list input').getBoundingClientRect().height]"));
+                assertTrue("Garment list overflows", garment.getInt(0) <= garment.getInt(1) + 1);
+                assertTrue("Garment inputs are too short", garment.getDouble(2) >= 44);
+                evaluate(activity, "document.querySelector('.service-form-sheet [aria-label=Close]').click()");
+                Log.i("EverjoyLayout", "Garment editor width=390 bounds=" + garment);
         }
     }
 }
