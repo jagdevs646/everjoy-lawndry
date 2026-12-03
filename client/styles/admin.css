@@ -460,3 +460,9 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .intake-heatmap table { border-spacing:2px; width:100%; min-width:42rem; font-size:.8rem; font-variant-numeric:tabular-nums }
 .intake-heatmap th,.intake-heatmap td { text-align:center; padding:.3rem .15rem }
 .intake-heatmap td { background:#f2eeeb; border-radius:.2rem }
+.admin-report-layout { grid-template-columns: minmax(0, 1fr); }
+.admin-report-layout > *, .admin-report-layout .ad-grid > * { min-width: 0; }
+@media (max-width: 600px) {
+  .admin-report-layout .filters .segmented { max-width: 100%; flex-wrap: wrap; }
+  .admin-report-layout .filters .segmented button { flex: 1 0 36%; }
+}

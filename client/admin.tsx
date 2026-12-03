@@ -754,7 +754,7 @@ function Reports({ retail }: { retail:boolean }) {
   const backup = useAction();
   const t = rep.data;
   return (
-    <div className="stack">
+    <div className="stack admin-report-layout">
       <div className="filters">
         <Segmented label="Period" value={presets.find(p => p.from === r.from && p.to === r.to)?.key ?? ''} onChange={k => { const p = presets.find(x => x.key === k)!; setR({ from: p.from, to: p.to }); }} options={presets.map(p => ({ value: p.key, label: p.label }))} />
         <label>From <input type="date" value={r.from} onChange={e => setR({ ...r, from: e.target.value })} /></label>
@@ -1740,7 +1740,7 @@ function Stats() {
   const t = d.data;
   const maxReady = Math.max(1, ...(t?.byService.map(x => x.to_ready_h ?? 0) ?? [1]));
   return (
-    <div className="stack">
+    <div className="stack admin-report-layout">
       <div className="filters">
         <Segmented label="Period" value={p.key} onChange={k => setP(presets.find(x => x.key === k)!)} options={presets.map(x => ({ value: x.key, label: x.label }))} />
         <span className="muted small">{when(`${p.from}T12:00:00`, 'date')} – {when(`${p.to}T12:00:00`, 'date')}</span>
