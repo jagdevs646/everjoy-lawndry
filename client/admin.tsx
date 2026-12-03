@@ -1,5 +1,5 @@
 import { OfficeStudentForm, type ClaimCode } from './add-student';
-import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Announcement, api, ApiError, blobUrl, Complaint, download, saveDownload, Hostel, Order, Service, Student, User } from './api';
 import { ManagerStats } from './manager-stats';
 import { Campuses, ScopePicker, officeScopes, officeLink, type Place } from './workspaces';
@@ -398,7 +398,7 @@ export function actionText(a: string) {
     ANNOUNCEMENT_REMOVED: 'removed notice', COMPLAINT_RAISED: 'raised complaint', COMPLAINT_UPDATED: 'replied to complaint', EXPORTED: 'exported register', BACKUP_DOWNLOADED: 'downloaded backup', DEMO_SEEDED: 'loaded demo data',
     ROOM_CHANGE_REQUESTED: 'asked to change room:', ROOM_CHANGE_APPROVED: 'approved room change for', ROOM_CHANGE_REJECTED: 'turned down room change for', WALKIN_ADDED: 'served walk-in',
     PHOTO_ADDED: 'added own photo:', PHOTO_SET: 'took photo of', PHOTO_REMOVED: 'removed photo of', EMAIL_ADDED: 'added email:', ORDER_CARD: 'changed basket card of',
-    STUDENT_LEFT: 'removed (left hostel):', STUDENT_RESTORED: 'put back on the list:', AUTO_STATUS: 'moved orders automatically:', PASSWORD_RESET_BY_EMAIL: 'reset password by email code:',
+    STUDENT_LEFT: 'removed (left hostel):', STUDENT_RESTORED: 'put back on the list:', STUDENT_DELETED: 'permanently deleted student profile', SERVICE_DELETED: 'deleted service:', AUTO_STATUS: 'moved orders automatically:', PASSWORD_RESET_BY_EMAIL: 'reset password by email code:',
     SERVICE_ADDED: 'added service', SERVICE_UPDATED: 'changed service', PLAN_DATES_SET: 'set hostel plan dates', STUDENTS_IMPORTED: 'imported students', STAFF_IMPORTED: 'imported staff', STUDENT_CLAIMED: 'set up imported account',
   } as Record<string, string>)[a] ?? a.toLowerCase().replace(/_/g, ' ');
 }
@@ -456,7 +456,7 @@ function Register({ open, retail, version, place }: { open: Openers; retail:bool
           <p className="muted small">{list.data.total} {list.data.total === 1 ? 'order' : 'orders'}{f.from ? ` from ${when(`${f.from}T12:00:00`, 'date')}` : ''}{f.to ? ` to ${when(`${f.to}T12:00:00`, 'date')}` : ''}</p>
           <GridFrame grid={grid} total={list.data.total} shown={list.data.rows.length}>
             <table className="ledger order-ledger">
-              <thead><tr><th>Order</th><th>Card</th><th>Promised by</th><th>{retail?'Customer':'Student'}</th>{!retail && <th>Room</th>}<th>Service</th><th className="num">Clothes</th><th className="num">Kg</th><th>Status</th><th>Payment</th><th>Handed over</th><th>Confirmation</th></tr></thead>
+              <thead><tr><th>Order</th><th>Card</th><th>Promised by</th><th>{retail?'Customer':'Student'}</th>{!retail && <th>Room</th>}<th>Service</th><th className="num">Clothes</th><th className="num">Kg</th><th>Status</th><th>Payment</th><th>Handed over</th>{!retail && <th>Cooldown</th>}<th>Confirmation</th></tr></thead>
               <tbody>
                 {list.data.rows.map(o => (
                   <tr key={o.id} onClick={() => open.order(o.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && open.order(o.id)}>
@@ -471,6 +471,7 @@ function Register({ open, retail, version, place }: { open: Openers; retail:bool
                     <td><StatusPill status={o.status} late={o.late} awaiting={isAwaiting(o)} /></td>
                     <td>{o.amount > 0 ? <PayPill o={o} /> : <span className="muted">–</span>}{o.intake_mode && <small>{o.intake_mode}</small>}</td>
                     <td>{o.delivered_at ? <>{when(o.delivered_at)}<small>{o.delivered_by_name}</small></> : <span className="muted">–</span>}</td>
+                    {!retail && <td>{o.cooldown_override_until ? <span className="pill acc-suspended">Taken during cooldown</span> : <span className="muted">–</span>}</td>}
                     <td><AckMarks o={o} /></td>
                   </tr>
                 ))}
@@ -578,6 +579,10 @@ function Students({ open, version }: { open: Openers; version: number }) {
   const restore = async (s: Student) => {
     if (await run(() => api(`/admin/students/${s.id}/restore`, { method: 'POST' }), `${s.name} is back on the list`) !== undefined) void list.reload();
   };
+  const deleteStudent = async (s: Student) => {
+    if (!window.confirm(`Permanently delete ${s.name}’s profile and sign-in details? This cannot be undone. Past orders and payments will remain under “Deleted student”.`)) return;
+    if (await run(() => api(`/admin/students/${s.id}`, { method: 'DELETE' }), 'Student profile permanently deleted')) void list.reload();
+  };
   const reset = async (s: Student) => {
     if (!window.confirm(`Give ${s.name} a new temporary password? Their old password stops working and they are signed out everywhere.`)) return;
     const r = await run(() => api<{ tempPassword: string }>(`/ops/students/${s.id}/reset-password`, { method: 'POST' }));
@@ -623,9 +628,10 @@ function Students({ open, version }: { open: Openers; version: number }) {
                       : <span className="muted">No dates</span>}</td>
                     <td className="num">{s.month_orders}<small>{kg(s.month_kg)}</small></td>
                     <td className="num">{s.open_orders || <span className="muted">–</span>}</td>
-                    <td className="row-actions" onClick={e => e.stopPropagation()}>
+                    <td className="row-actions" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                       {!!s.claimable && !s.left_at && <Button size="sm" busy={busy} onClick={() => reissue(s)}>Reissue code</Button>}
-                      {s.left_at ? <Button size="sm" busy={busy} onClick={() => restore(s)}>Restore</Button>
+                      {s.left_at ? <><Button size="sm" busy={busy} onClick={() => restore(s)}>Restore</Button>
+                        <Button tone="danger" size="sm" busy={busy} onClick={() => deleteStudent(s)}>Delete permanently</Button></>
                         : s.kind !== 'WALKIN' && <Button size="sm" icon="lock" busy={busy} onClick={() => reset(s)} title={`Reset ${s.name}'s password`} aria-label={`Reset ${s.name}'s password`}>Reset</Button>}
                     </td>
                   </tr>
@@ -903,6 +909,7 @@ const Row = ({ k, v, warn }: { k: string; v: ReactNode; warn?: boolean }) => <di
 
 type Settings = {
   gst_rate:number;
+  student_cooldown: { duration: number; unit: 'HOURS' | 'DAYS' };
   max_kg_per_order: number; max_active_orders: number; monthly_order_limit: number; monthly_kg_limit: number; allow_paid_extra: boolean;
   extra_rate_per_kg: number; express_enabled: boolean; express_fee: number; regular_turnaround_hours: number; express_turnaround_hours: number;
   pay_before_pickup: boolean; upi_id: string; upi_name: string; upi_qr_file?: string; semester_start: string; semester_end: string; counter_hours: string;
@@ -1061,6 +1068,21 @@ function Settings({ retail, dirtyRef }: { retail:boolean; dirtyRef: React.RefObj
         {tab === 'students' && (
           <div className="settings-cards">
             <section className="ad-card settings-group">
+              <h2>Drop-off cooldown after pickup</h2>
+              <p className="muted small">Starts when a student collects laundry. Staff can accept an exception for one order, and the register records it.</p>
+              <div className="field-grid">
+                <Field label="Cooldown duration" hint="Enter 0 to turn cooldown off.">
+                  <input type="number" min="0" step="1" value={draft.student_cooldown.duration}
+                    onChange={e => setDraft({ ...draft, student_cooldown: { ...draft.student_cooldown, duration: Number(e.target.value) } })} />
+                </Field>
+                <Field label="Cooldown unit">
+                  <select value={draft.student_cooldown.unit} onChange={e => setDraft({ ...draft,
+                    student_cooldown: { ...draft.student_cooldown, unit: e.target.value === 'DAYS' ? 'DAYS' : 'HOURS' },
+                  })}><option value="HOURS">Hours</option><option value="DAYS">Days</option></select>
+                </Field>
+              </div>
+            </section>
+            <section className="ad-card settings-group">
               <h2>Hostel plan (current semester)</h2>
               <p className="muted small">Given to students approved from now on. Outside their dates they pay normal prices.</p>
               <SemesterChips from={draft.semester_start} until={draft.semester_end} onPick={(from, until) => setDraft({ ...draft, semester_start: from, semester_end: until })} />
@@ -1184,11 +1206,16 @@ function Activity() {
 function Services({ retail }: { retail:boolean }) {
   const list = useLoad(() => api<{ rows: Service[] }>('/admin/services'), []);
   const [edit, setEdit] = useState<Service | 'new' | null>(null);
+  const { busy, run } = useAction();
+  const deleteService = async (service: Service) => {
+    if (!window.confirm(`Delete “${service.name}” from this workspace? Existing orders and invoices will keep their service details.`)) return;
+    if (await run(() => api(`/admin/services/${service.id}`, { method: 'DELETE' }), 'Service deleted')) void list.reload();
+  };
   return (
     <section className="ad-card settings-group">
       <div className="row-between"><h2>Services and prices</h2><Button size="sm" icon="plus" onClick={() => setEdit('new')}>Add service</Button></div>
       {!retail && <p className="muted small">“Hosteler price” is for students with a valid hostel plan; everyone else (plan ended, walk-ins) pays the normal price. Services marked “uses the free kg” are free for hostelers up to the kg limits above.</p>}
-      {!list.data ? <Loading /> : (
+      {list.error ? <ErrorNote error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : !list.data.rows.length ? <p className="muted small">No services in this workspace.</p> : (
         <table className="mini-table services-table">
           <thead><tr><th>Service</th>{!retail && <th className="num">Hosteler price</th>}<th className="num">Normal price</th><th /></tr></thead>
           <tbody>
@@ -1197,7 +1224,10 @@ function Services({ retail }: { retail:boolean }) {
                 <td><b>{x.name}</b><small>{x.uses_allowance ? 'Uses the free kg' : x.unit === 'KG' ? 'Per kg' : 'Per piece'}{x.active ? '' : ', hidden'}</small></td>
                 {!retail && <td className="num">{x.uses_allowance && !x.hosteler_rate ? 'Free' : `${rupees(x.hosteler_rate)}/${x.unit === 'KG' ? 'kg' : 'pc'}`}</td>}
                 <td className="num">{rupees(x.rate)}/{x.unit === 'KG' ? 'kg' : 'pc'}</td>
-                <td className="row-actions"><Button size="sm" tone="plain" icon="edit" onClick={() => setEdit(x)} aria-label={`Edit ${x.name}`} /></td>
+                <td className="row-actions">
+                  <Button size="sm" tone="plain" icon="edit" onClick={() => setEdit(x)} aria-label={`Edit ${x.name}`} />
+                  <Button size="sm" tone="danger" icon="x" busy={busy} onClick={() => deleteService(x)} aria-label={`Delete ${x.name}`} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1210,36 +1240,65 @@ function Services({ retail }: { retail:boolean }) {
 
 function ServiceForm({ retail,s, close, onDone }: { retail:boolean; s: Service | null; close: () => void; onDone: () => void }) {
   const [f, setF] = useState({ name: s?.name ?? '', unit: s?.unit ?? 'PIECE' as 'KG' | 'PIECE', rate: String(s?.rate ?? ''), hosteler_rate: String(s?.hosteler_rate ?? ''), uses_allowance: !!s?.uses_allowance, active: s ? !!s.active : true, sort: String(s?.sort ?? 10) });
-  const [garments,setGarments] = useState((s?.garment_rates || []).map(g => ({name:g.name, rate:String(g.rate)})));
+  const [garments, setGarments] = useState(() => (s?.garment_rates ?? []).map((g, id) => ({ id, name: g.name, rate: String(g.rate) })));
+  const nextGarment = useRef(garments.length);
+  const focusGarment = useRef<number | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const formId = useId();
   const { busy, error, submit } = useFormAction();
   const save = async (e: FormEvent) => {
     e.preventDefault();
     const body = { ...f, uses_allowance:f.unit==='KG' && f.uses_allowance, garment_rates:f.unit==='PIECE' ? garments.map(g=>({ name:g.name.trim(),rate:Number(g.rate) })) : [], rate: Number(f.rate || 0), hosteler_rate: Number(f.hosteler_rate || 0), sort: Number(f.sort || 0) };
     if (await submit(() => s ? api(`/admin/services/${s.id}`, { method: 'PATCH', body }) : api('/admin/services', { body }), s ? 'Service saved' : `${f.name} added`) !== undefined) onDone();
   };
+  const addGarment = () => {
+    const id = nextGarment.current++;
+    focusGarment.current = id;
+    setGarments(rows => [...rows, { id, name: '', rate: '' }]);
+  };
+  const editGarment = (id: number, field: 'name' | 'rate', value: string) =>
+    setGarments(rows => rows.map(row => row.id === id ? { ...row, [field]: value } : row));
   return (
-    <Sheet title={s ? `Edit ${s.name}` : 'Add a service'} onClose={close} size="sm">
-      <form className="stack" onSubmit={save}>
+    <Sheet title={s ? `Edit ${s.name}` : 'Add a service'} onClose={close} className="service-form-sheet"
+      footer={<><Button type="button" onClick={close}>Cancel</Button>
+        <Button type="submit" form={formId} tone="primary" busy={busy} disabled={f.name.trim().length < 2}>{s ? 'Save service' : 'Add service'}</Button></>}>
+      <form id={formId} className="stack" onSubmit={save}>
         <Field label="Name" hint="Shown on the slip, e.g. Dry cleaning, Blanket wash"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} maxLength={40} /></Field>
         <Segmented label="Charged" value={f.unit} onChange={unit => setF({ ...f, unit })} options={[{ value: 'KG', label: 'Per kg' }, { value: 'PIECE', label: 'Per piece' }]} />
         <div className="field-row">
           {!retail && <Field label="Hosteler price (₹)"><input type="number" min="0" step="0.5" value={f.hosteler_rate} onChange={e => setF({ ...f, hosteler_rate: e.target.value })} /></Field>}
           <Field label="Normal price (₹)"><input type="number" min="0" step="0.5" value={f.rate} onChange={e => setF({ ...f, rate: e.target.value })} /></Field>
         </div>
-        {f.unit==='PIECE' && <fieldset className="stack"><legend>Garment prices</legend>
-          <small>When listed, each garment uses its own per-piece price for every customer.</small>
-          {garments.map((g,i)=><div key={i} className="stack">
-            <Field label="Garment"><input required maxLength={60} value={g.name} onChange={e=>setGarments(garments.map((v,j)=>i===j?{...v,name:e.target.value}:v))}/></Field>
-            <Field label="Price per piece (₹)"><input required type="number" min="0" step="0.01" value={g.rate} onChange={e=>setGarments(garments.map((v,j)=>i===j?{...v,rate:e.target.value}:v))}/></Field>
-            <Button type="button" size="sm" onClick={()=>setGarments(garments.filter((_,j)=>i!==j))}>Remove garment</Button>
-          </div>)}
-          <Button type="button" icon="plus" onClick={()=>setGarments([...garments,{name:'',rate:''}])}>Add garment price</Button>
-        </fieldset>}
+        {f.unit === 'PIECE' && <section className="garment-prices" aria-labelledby={`${formId}-garments`}>
+          <div className="garment-prices-head">
+            <h3 id={`${formId}-garments`}>Garment prices</h3>
+            <p className="muted small">Set a per-piece price for each garment the counter can select. These prices apply to everyone.</p>
+          </div>
+          {!!garments.length && <>
+            <div className="garment-price-row garment-price-labels" aria-hidden="true"><span>Garment</span><span>Price (₹)</span></div>
+            <ul className="garment-price-list">
+              {garments.map((g, i) => <li key={g.id} className="garment-price-row">
+                <input required maxLength={80} value={g.name} placeholder="e.g. Coat" aria-label={`Garment ${i + 1} name`}
+                  onChange={e => editGarment(g.id, 'name', e.target.value)} ref={input => {
+                    if (input && focusGarment.current === g.id) { focusGarment.current = null; input.focus(); }
+                  }} />
+                <input required type="number" inputMode="decimal" min="0" max="100000" step="0.01" value={g.rate} placeholder="0.00"
+                  aria-label={`Garment ${i + 1} price per piece in rupees`} onChange={e => editGarment(g.id, 'rate', e.target.value)} />
+                <IconButton type="button" icon="x" label={g.name.trim() ? `Remove ${g.name}` : 'Remove garment'} onClick={() => {
+                  setGarments(rows => rows.filter(row => row.id !== g.id));
+                  addButton.current?.focus();
+                }} />
+              </li>)}
+            </ul>
+          </>}
+          <div className="garment-prices-actions">
+            <Button ref={addButton} type="button" icon="plus" onClick={addGarment} disabled={garments.length >= 100}>Add garment</Button>
+          </div>
+        </section>}
         {!retail && f.unit==='KG' && <Switch checked={f.uses_allowance} onChange={v => setF({ ...f, uses_allowance: v })} label="Uses the free kg" hint="Weight counts toward the per-order and monthly free kg for hostelers" />}
-        <Switch checked={f.active} onChange={v => setF({ ...f, active: v })} label="Offered at the counter" hint="Hide a service instead of deleting it; old slips keep its name" />
+        <Switch checked={f.active} onChange={v => setF({ ...f, active: v })} label="Offered at the counter" hint="Switch off to hide the service from new orders." />
         <Field label="Order in the list" hint="Smaller numbers come first"><input type="number" min="0" max="999" value={f.sort} onChange={e => setF({ ...f, sort: e.target.value })} /></Field>
         {error && <ErrorNote error={error} />}
-        <Button tone="primary" block busy={busy} disabled={f.name.trim().length < 2}>{s ? 'Save' : 'Add service'}</Button>
       </form>
     </Sheet>
   );

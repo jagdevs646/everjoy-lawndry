@@ -122,7 +122,7 @@ workspaceRouter.post('/admin/workspaces', handle(async (req,res) => {
     await db.run("INSERT INTO workspace_settings(workspace_id,key,value,updated_at) VALUES (?,'order_no_format',?,?)",
       [id,JSON.stringify({prefix:b.code+'-',suffix:'',start:1001,pad:0,reset:'NEVER'}),nowIso()]);
     await db.run(`INSERT INTO services(workspace_id,name,unit,rate,hosteler_rate,uses_allowance,active,sort,garment_rates,created_at)
-      SELECT ?,name,unit,rate,hosteler_rate,uses_allowance,active,sort,garment_rates,created_at FROM services WHERE workspace_id=?`,[id,b.copy_from]);
+      SELECT ?,name,unit,rate,hosteler_rate,uses_allowance,active,sort,garment_rates,created_at FROM services WHERE workspace_id=? AND deleted_at IS NULL`,[id,b.copy_from]);
     if (b.monthly_operating_cost != null) await setCampusCost(id,b.monthly_operating_cost,(req as AuthedRequest).user.id);
     for (const hostel of b.hostels) await db.run('INSERT INTO hostels(workspace_id,name) VALUES (?,?)',[id,hostel]);
     await inWorkspace({id,kind:'CAMPUS',...b},()=>logActivity((req as AuthedRequest).user.id,'CAMPUS_CREATED','workspace',id,b.name));

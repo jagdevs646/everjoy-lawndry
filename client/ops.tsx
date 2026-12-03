@@ -11,7 +11,7 @@ export type OpsSettings = { max_kg_per_order: number; express_enabled: boolean; 
   allow_paid_extra: boolean; extra_rate_per_kg: number; upi_id: string; upi_name: string; has_upi_qr: boolean;
   card_required?: boolean; card_series?: { prefix: string; suffix?: string; from: number; to: number; pad?: number }[]; semester_start?: string; semester_end?: string;
   sign_dropoff?: boolean; sign_pickup?: boolean };
-export type CounterStudent = Student & { usage: Usage; open: Order[]; orders?: Order[]; plan: Plan };
+export type CounterStudent = Student & { usage: Usage; open: Order[]; orders?: Order[]; plan: Plan; cooldown?: { until: string; timezone: string } | null };
 export type { Service };
 
 /** “Wash & fold”, “Ironing only (6 pcs)”: what was done, in a few words. */
@@ -53,6 +53,7 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
             <StatusPill status={o.status} late={o.late} awaiting={isAwaiting(o)} />
             <PayPill o={o} />
             {o.service === 'EXPRESS' && <span className="pill express">Express</span>}
+            {o.cooldown_override_until && <span className="pill acc-suspended">Taken during cooldown</span>}
           </div>
           <StudentLine o={o} />
           {o.payment_status === 'DUE' && <p className="order-balance">Balance due <b>{rupees(o.amount)}</b></p>}

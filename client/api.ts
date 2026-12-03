@@ -8,6 +8,7 @@ export type Order = {
   weight_kg: number; clothes_count: number; service: 'REGULAR' | 'EXPRESS'; note?: string | null; status: OrderStatus;
   within_kg: number; extra_kg: number; amount: number; payment_status: 'NONE' | 'DUE' | 'PAID' | 'WAIVED'; paid_method?: string | null; paid_ref?: string | null; paid_at?: string | null;
   received_at: string; expected_at: string; ready_at?: string | null; delivered_at?: string | null; returned_count?: number | null; cancel_reason?: string | null;
+  cooldown_override_until?: string | null;
   received_by_name?: string; delivered_by_name?: string | null; late?: number; qr_key?: string | null;
   events?: { type: string; note: string | null; at: string; by_name: string | null; by_role: Role | null }[];
   via?: 'QR' | 'NUMBER' | 'CARD';

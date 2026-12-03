@@ -1536,3 +1536,70 @@ describe('retail invoices',()=>{
     await staff.get('/api/ops/orders/'+one.body.id).expect(404);
   });
 });
+
+describe('student cooldown and permanent removal', () => {
+  const cooldown = (duration: number, unit: 'HOURS' | 'DAYS' = 'HOURS') => put(admin, '/api/admin/settings', { student_cooldown: { duration, unit } });
+  const remove = (a: Agent, id: number) => a.delete(`/api/admin/students/${id}`).set('x-ej', '1');
+  const lookup = (idCardNo: string) => staff.get('/api/ops/students/lookup').query({ code: 'EJS:' + idCardNo });
+
+  it('blocks fresh intake after pickup and records only explicit, current cooldown exceptions', async () => {
+    const s = await newStudent();
+    const wash = (await staff.get('/api/services')).body.rows.find((x: { uses_allowance: number }) => x.uses_allowance);
+    const body = { studentId: s.id, items: [{ serviceId: wash.id, weightKg: 1, clothesCount: 3 }] };
+    const submit = (extra: object = {}, requestId = 'cooldown-test-exception') =>
+      post(staff, '/api/ops/campus/orders', { ...body, ...extra, requestId });
+    await cooldown(-1).expect(400);
+    await cooldown(1, 'DAYS').expect(200);
+    try {
+      expect((await lookup(s.idCardNo)).body.student.cooldown).toBeNull();
+      const first = await submit({}, 'cooldown-test-first').expect(201);
+      const returned = await post(staff, `/api/ops/orders/${first.body.id}/deliver`, { returnedCount: 3 }).expect(200);
+      const until = new Date(Date.parse(returned.body.delivered_at) + 86400_000).toISOString();
+      expect((await lookup(s.idCardNo)).body.student.cooldown).toMatchObject({ until });
+      expect((await post(staff, '/api/ops/campus/quote', body).expect(409)).body.details)
+        .toMatchObject({ code: 'STUDENT_COOLDOWN', cooldown_until: until });
+      await submit().expect(409);
+      await order(s.id, 1, 3).expect(409);
+      await submit({ cooldownOverrideUntil: returned.body.delivered_at }).expect(409);
+      const agreed = { cooldownOverrideUntil: until };
+      await post(staff, '/api/ops/campus/quote', { ...body, ...agreed }).expect(200);
+      const override = await submit(agreed).expect(201);
+      expect(override.body.cooldown_override_until).toBe(until);
+      expect(override.body.events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'COOLDOWN_OVERRIDE', by_name: 'Counter One' })]));
+      expect((await submit(agreed).expect(200)).body.id).toBe(override.body.id);
+      expect((await admin.get('/api/ops/orders').query({ q: override.body.order_no }).expect(200)).body.rows[0].cooldown_override_until).toBe(until);
+      await cooldown(2).expect(200);
+      await submit(agreed, 'cooldown-test-new-hours').expect(409);
+      const { db } = await import('../server/db.js');
+      await db.run('UPDATE orders SET delivered_at = ? WHERE id = ?', [new Date(Date.now() - 3 * 3600_000).toISOString(), first.body.id]);
+      expect((await lookup(s.idCardNo)).body.student.cooldown).toBeNull();
+      const resumed = await submit(agreed, 'cooldown-test-expired').expect(201);
+      expect(resumed.body.cooldown_override_until).toBeNull();
+      await post(staff, `/api/ops/orders/${resumed.body.id}/deliver`, { returnedCount: 3 }).expect(200);
+    } finally {
+      await cooldown(0).expect(200);
+    }
+    expect((await lookup(s.idCardNo)).body.student.cooldown).toBeNull();
+  });
+
+  it('allows only the campus admin to delete a removed profile and retains its order history', async () => {
+    const s = await newStudent();
+    await remove(admin, s.id).expect(409);
+    const taken = await order(s.id, 1, 3).expect(201);
+    await post(staff, `/api/ops/orders/${taken.body.id}/deliver`, { returnedCount: 3 }).expect(200);
+    await post(admin, '/api/admin/students/leave', { ids: [s.id] }).expect(200);
+    await remove(staff, s.id).expect(403);
+    await remove(admin, s.id).set('x-ej-workspace', '2').expect(404);
+    await remove(admin, s.id).expect(200);
+    await remove(admin, s.id).expect(404);
+    await post(admin, `/api/admin/students/${s.id}/restore`).expect(404);
+    await s.agent.get('/api/me/home').expect(401);
+    expect((await lookup(s.idCardNo)).body.student).toBeNull();
+    expect((await admin.get('/api/ops/students?status=LEFT').query({ q: s.idCardNo })).body.total).toBe(0);
+    expect((await admin.get(`/api/ops/orders/${taken.body.id}`).expect(200)).body)
+      .toMatchObject({ order_no: taken.body.order_no, status: 'DELIVERED', student_name: 'Deleted student', id_card_no: null, mobile: null });
+    const { db } = await import('../server/db.js');
+    expect(await db.get('SELECT login_id, active, password_hash FROM users WHERE id = ?', [s.id]))
+      .toEqual({ login_id: null, active: 0, password_hash: '' });
+  });
+});
