@@ -1,3 +1,4 @@
+import { selectedWorkspace, sessionGeneration } from './platform';
 import { ButtonHTMLAttributes, ReactNode, Ref, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
@@ -336,14 +337,14 @@ export function SlipQr({ orderId, slipKey, size = 220 }: { orderId: number; slip
   );
 }
 
-export function QrImage({ text, size = 240, dark = '#1B2A4A' }: { text: string; size?: number; dark?: string }) {
+export function QrImage({ text, size = 240, dark = '#1B2A4A', alt = 'QR code for this laundry slip' }: { text: string; size?: number; dark?: string; alt?: string }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let live = true;
     QRCode.toDataURL(text, { margin: 1, width: size * 2, errorCorrectionLevel: 'M', color: { dark, light: '#FFFFFF' } }).then(u => live && setSrc(u)).catch(() => {});
     return () => { live = false; };
   }, [text, size, dark]);
-  return src ? <img className="qr-img" src={src} width={size} height={size} alt="QR code for this laundry slip" /> : <div className="qr-img" style={{ width: size, height: size }} />;
+  return src ? <img className="qr-img" src={src} width={size} height={size} alt={alt} /> : <div className="qr-img" style={{ width: size, height: size }} />;
 }
 
 /**
@@ -393,7 +394,7 @@ export function Scanner({ onResult, hint }: { onResult: (text: string) => void; 
 
 /* ------------------------------------------------------------------- UPI */
 
-let payInfo: { p: Promise<PaymentInfo>; at: number } | null = null;
+let payInfo: { scope:string; p: Promise<PaymentInfo>; at: number } | null = null;
 /** Forget the cached UPI details (after the admin uploads or removes the QR). */
 export const invalidatePaymentInfo = () => { payInfo = null; };
 /** UPI details change rarely: share one copy between components for up to a minute. */
@@ -401,9 +402,10 @@ export function usePaymentInfo() {
   const [info, setInfo] = useState<PaymentInfo | null>(null);
   useEffect(() => {
     let live = true;
-    if (!payInfo || Date.now() - payInfo.at > 60_000) {
+    const scope = sessionGeneration() + '/' + selectedWorkspace();
+    if (!payInfo || payInfo.scope !== scope || Date.now() - payInfo.at > 60_000) {
       const p = api<PaymentInfo>('/payment-info');
-      payInfo = { p, at: Date.now() };
+      payInfo = { scope, p, at: Date.now() };
       p.catch(() => { if (payInfo?.p === p) payInfo = null; });
     }
     payInfo.p.then(i => live && setInfo(i)).catch(() => {});
@@ -433,8 +435,12 @@ export function UpiQr({ amount, note, size = 200, showButton, hint }: { amount: 
     <div className="upi-qr">
       {info.has_upi_qr
         ? (img ? <img className="qr-img" src={img} width={size} height={size} alt="UPI QR code of the laundry" /> : <div className="qr-img" style={{ width: size, height: size }} />)
-        : <QrImage text={link} size={size} dark="#111111" />}
+        : <QrImage text={link} size={size} dark="#111111" alt="UPI QR code of the laundry" />}
       <p><b>Pay ₹{amount}</b>{info.upi_id ? <> to {info.upi_id}</> : null}{info.has_upi_qr ? <small>Enter the amount in your UPI app</small> : null}</p>
+      {info.upi_id && <Button type="button" size="sm" onClick={async()=>{
+        try { await navigator.clipboard.writeText(info.upi_id); toast('UPI ID copied'); }
+        catch { toast('Select the UPI ID above to copy it.'); }
+      }}>Copy UPI ID</Button>}
       {showButton && link && <a className="btn btn-primary btn-md" href={link}><Icon name="rupee" size={18} /><span>Open UPI app</span></a>}
       {hint && <small className="upi-hint">{hint}</small>}
     </div>

@@ -11,7 +11,8 @@ export type Order = {
   received_by_name?: string; delivered_by_name?: string | null; late?: number; qr_key?: string | null;
   events?: { type: string; note: string | null; at: string; by_name: string | null; by_role: Role | null }[];
   via?: 'QR' | 'NUMBER' | 'CARD';
-  service_id?: number | null; service_name?: string | null; unit?: 'KG' | 'PIECE' | null; rate?: number | null; charge_note?: string | null; customer_kind?: 'HOSTELER' | 'WALKIN';
+  service_id?: number | null; service_name?: string | null; unit?: 'KG' | 'PIECE' | null; rate?: number | null; charge_note?: string | null; customer_kind?: 'HOSTELER' | 'WALKIN' | 'CUSTOMER';
+  customer_type?: 'STUDENT' | 'NON_STUDENT'; intake_mode?: 'CASH' | 'UPI' | null;
   tag_no?: string | null; student_photo?: string | null;
   // Two-sided register: what the student confirmed (SIGNATURE | PHONE | OVERRIDE | DISPUTED; null = not yet)
   dropoff_ack?: string | null; dropoff_ack_at?: string | null; dropoff_needed?: number; pickup_ack?: string | null; pickup_ack_at?: string | null;
@@ -41,7 +42,7 @@ export type Student = {
   pending_hostel_id?: number | null; pending_hostel_name?: string | null; pending_room_no?: string | null; change_requested_at?: string | null;
 };
 export type Plan = { hosteler: boolean; label: string };
-export type Service = { id: number; name: string; unit: 'KG' | 'PIECE'; rate: number; hosteler_rate: number; uses_allowance: number; active: number; sort: number };
+export type Service = { garment_rates?: { name:string; rate:number }[]; id: number; name: string; unit: 'KG' | 'PIECE'; rate: number; hosteler_rate: number; uses_allowance: number; active: number; sort: number };
 export type PaymentInfo = { upi_id: string; upi_name: string; has_upi_qr: boolean };
 /** The server asks for the code it emailed before signing in. */
 export type OtpStart = { otp_required: true; challenge: string; email_hint: string; purpose: 'LOGIN' | 'CLAIM' | 'SIGNUP' | 'EMAIL' | 'RESET' };

@@ -43,6 +43,9 @@ const put = (a: Agent, url: string, body: object) => a.put(url).set('x-ej', '1')
 
 let admin: Agent;
 let staff: Agent;
+let retailOperator: Agent;
+let washServiceId:number;
+const retailPost = (path:string, body:object) => retailOperator.post('/api/'+path).set('x-ej','1').set('x-ej-workspace','2').send(body);
 let hostelId: number;
 let seq = 100;
 
@@ -77,6 +80,10 @@ beforeAll(async () => {
   hostelId = h.body.id;
   expect((await post(admin, '/api/admin/staff', { name: 'Counter One', loginId: 'counter1', password: 'counter-pass', role: 'STAFF' })).status).toBe(201);
   staff = await firstSignIn('COUNTER1', 'counter-pass', 'counter-pass-2');
+  const addedRetail=await post(admin,'/api/admin/staff',{name:'Retail operator', loginId:'RETAILOP',password:'retail-temporary',workspaces:[2]});
+  expect(addedRetail.status).toBe(201);
+  retailOperator=await firstSignIn('RETAILOP','retail-temporary','retail-password-1');
+  washServiceId=(await retailOperator.get('/api/services').set('x-ej-workspace','2')).body.rows.find((x:{name:string})=>x.name==='Wash & fold').id;
   // The student's code confirmation has its own tests below; the rest of the suite hands over directly.
   expect((await put(admin, '/api/admin/settings', { sign_dropoff: false, sign_pickup: false })).status).toBe(200);
 });
@@ -479,13 +486,15 @@ describe('services, plans and walk-ins', () => {
   });
 
   it('staff can serve an unregistered walk-in, who pays normal prices', async () => {
-    const w = await post(staff, '/api/ops/walk-in', { name: 'Guest Person', mobile: '9123456780' });
+    const profile = {name:'Guest Person', mobile:'9123456780', address:'15 Market Road'};
+    const w = await retailPost('ops/customers',profile);
     expect(w.status, w.body.error).toBe(201);
-    expect(w.body.kind).toBe('WALKIN');
-    const again = await post(staff, '/api/ops/walk-in', { name: 'Guest Person', mobile: '+91 91234 56780' });
+    expect(w.body.account_type).toBe('GUEST');
+    const again=await retailPost('ops/customers',{...profile,mobile:'+91 91234 56780'});
     expect(again.status).toBe(200);
-    expect(again.body.id).toBe(w.body.id);
-    const o = await order(w.body.id, 2, 5);
+    expect(again.body.user_id).toBe(w.body.user_id);
+    const o=await retailPost('ops/retail/orders',{...profile, serviceId:washServiceId, weightKg:2, clothesCount:5,paymentMode:'CASH'});
+    expect(o.status,o.body.error).toBe(201);
     expect(o.body.amount).toBe(60);
     expect((await request(app).post('/api/auth/login').set('x-ej', '1').send({ loginId: 'WALKIN-9123456780', password: 'anything' })).status).toBe(401);
   });
@@ -1247,11 +1256,12 @@ describe('two-sided register: the student confirms with the code on their phone'
   });
 
   it('walk-ins hand over at the counter; only the admin can skip the code, with a reason; settings can turn it off', async () => {
-    const w = await post(staff, '/api/ops/walk-in', { name: 'Visitor Code', mobile: '9811177002' });
-    const wo = await order(w.body.id, 2, 3);
-    expect(wo.body.confirm_requests).toEqual([]);   // no app, no drop-off code
-    expect((await post(staff, `/api/ops/orders/${wo.body.id}/confirm-request`, { kind: 'PICKUP', returnedCount: 3 })).status).toBe(409);
-    const handed = await post(staff, `/api/ops/orders/${wo.body.id}/deliver`, { returnedCount: 3, payMethod: 'CASH' });
+    const wo=await retailPost('ops/retail/orders',{name:'Visitor Code',mobile:'9811177002',address:'26 Market Road',
+      serviceId:washServiceId,weightKg:2,clothesCount:3,paymentMode:'CASH',paidNow:false});
+    expect(wo.status,wo.body.error).toBe(201);
+    expect(wo.body.confirm_requests).toEqual([]);
+    expect((await retailPost('ops/orders/'+wo.body.id+'/confirm-request',{kind:'PICKUP',returnedCount:3})).status).toBe(409);
+    const handed=await retailPost('ops/orders/'+wo.body.id+'/deliver',{returnedCount:3,payMethod:'CASH'});
     expect(handed.status, handed.body.error).toBe(200);
     expect(handed.body.pickup_ack).toBe('COUNTER');
 
@@ -1327,5 +1337,166 @@ describe('office claim registration', () => {
   it('limits an identifier to six attempts', async () => {
     for (let i = 0; i < 6; i++) expect((await claim('OFFICE103', 'invalid')).status).toBe(400);
     expect((await claim('OFFICE103', 'invalid')).status).toBe(429);
+  });
+});
+
+describe('workspace isolation', () => {
+  it('separates campus identities, staff lists, direct lookups, prices, orders and scoped settings', async () => {
+    const campus = await post(admin, '/api/admin/workspaces', { name:'Test North University',code:'NORTH',hostels:['Test Hostel'],copy_from:1 });
+    expect(campus.status,campus.body.error).toBe(201);
+    const ws = String(campus.body.id);
+    const north = (await admin.get('/api/public/info').set('x-ej-workspace',ws)).body.hostels;
+    expect(north).toHaveLength(1);
+    expect(north[0].id).not.toBe(hostelId);
+    const seed = {idCardNo:'DUALCAMPUS',name:'Shared ID fixture',roomNo:'1',hostelId};
+    const a = await post(admin,'/api/admin/students',seed);
+    const b = await admin.post('/api/admin/students').set('x-ej','1').set('x-ej-workspace',ws).send({...seed,hostelId:north[0].id});
+    expect(a.status).toBe(201);
+    expect(b.status,b.body.error).toBe(201);
+    expect((await staff.get('/api/ops/students').set('x-ej-workspace',ws)).status).toBe(403);
+    const second = (await admin.get('/api/ops/students?q=DUALCAMPUS').set('x-ej-workspace',ws)).body.rows[0];
+    expect((await staff.get('/api/ops/students/'+second.id)).status).toBe(404);
+    const crossQuote = await post(staff,'/api/ops/quote',{studentId:second.id,weightKg:1,clothesCount:1});
+    expect(crossQuote.status).toBe(404);
+    const wrongHostel = await post(admin,'/api/admin/students',{...seed,idCardNo:'INVALIDHOSTEL',hostelId:north[0].id});
+    expect(wrongHostel.status).toBe(400);
+    const newOrder = await admin.post('/api/ops/orders').set('x-ej','1').set('x-ej-workspace',ws).send({studentId:second.id,weightKg:1,clothesCount:1});
+    expect(newOrder.status,newOrder.body.error).toBe(201);
+    expect(newOrder.body.order_no).toMatch(/^NORTH-/);
+    expect((await staff.get('/api/ops/orders/'+newOrder.body.id)).status).toBe(404);
+    expect((await staff.get('/api/ops/orders?q='+newOrder.body.order_no)).body.rows).toHaveLength(0);
+    expect((await admin.patch('/api/admin/workspaces/'+ws).set('x-ej','1').send({status:'PAUSED'})).status).toBe(200);
+    expect((await admin.post('/api/ops/orders').set('x-ej','1').set('x-ej-workspace',ws).send({studentId:second.id,weightKg:1,clothesCount:1})).status).toBe(409);
+    expect((await admin.get('/api/ops/orders/'+newOrder.body.id).set('x-ej-workspace',ws)).status).toBe(200);
+    const firstSettings = (await admin.get('/api/admin/settings')).body;
+    const s = await admin.put('/api/admin/settings').set('x-ej','1').set('x-ej-workspace',ws).send({max_kg_per_order:12});
+    expect(s.status,s.body.error).toBe(200);
+    expect((await admin.get('/api/admin/settings')).body.max_kg_per_order).toBe(firstSettings.max_kg_per_order);
+    const samePrefix = await admin.put('/api/admin/settings').set('x-ej','1').set('x-ej-workspace',ws).send({order_no_format:firstSettings.order_no_format});
+    expect(samePrefix.status).toBe(409);
+  });
+});
+
+describe('office scopes', () => {
+  it('reconciles office report counts, keeps aggregate scopes read-only and limits the campus directory to administrators', async () => {
+    const directory = await admin.get('/api/admin/workspaces').set('x-ej-workspace','-1').expect(200);
+    const rows = directory.body.rows as {id:number;kind:string}[];
+    expect(rows.filter(r => r.kind==='CAMPUS').length).toBeGreaterThan(1);
+    const range = '/api/admin/report?from=2020-01-01&to=2099-12-31';
+    const totals = async (id:number) => {
+      const r=await admin.get(range).set('x-ej-workspace',String(id)).expect(200);
+      return Number(r.body.totals.orders);
+    };
+    let campus=0,retail=0;
+    for(const w of rows){const n=await totals(w.id); if(w.kind==='RETAIL') retail+=n; else campus+=n;}
+    expect(await totals(-1)).toBe(campus+retail);
+    expect(await totals(-2)).toBe(campus);
+    await admin.put('/api/admin/settings').set('x-ej','1').set('x-ej-workspace','-1').send({max_active_orders:5}).expect(409);
+    await staff.get('/api/admin/workspaces').set('x-ej-workspace','-1').expect(403);
+    await staff.get('/api/ops/customers').expect(403);
+  });
+});
+
+describe('staff assignments', () => {
+  it('applies one, several, no access and revocation to existing sessions', async () => {
+    const { db }=await import('../server/db.js');
+    const made=await post(admin,'/api/admin/staff',{name:'Matrix operator',loginId:'MATRIXOP',password:'password-123',workspaces:[2]});
+    expect(made.status,made.body.error).toBe(201);
+    const id=made.body.id;
+    const operator=await signIn('MATRIXOP','password-123');
+    await post(operator,'/api/auth/password',{current:'password-123',next:'changed-pass-123'});
+    const places=async()=> (await operator.get('/api/access/workspaces').expect(200)).body.rows.map((w:{id:number})=>w.id);
+    expect(await places()).toEqual([2]);
+    await operator.get('/api/ops/orders').set('x-ej-workspace','1').expect(403);
+    await admin.put('/api/admin/staff/'+id+'/access').set('x-ej','1').set('x-ej-workspace','-1').send({workspaces:[1,2]}).expect(200);
+    expect(await places()).toEqual([1,2]);
+    await operator.get('/api/ops/orders').set('x-ej-workspace','1').expect(200);
+    await admin.put('/api/admin/staff/'+id+'/access').set('x-ej','1').send({workspaces:[1]}).expect(200);
+    await operator.get('/api/ops/orders').set('x-ej-workspace','2').expect(403);
+    await admin.put('/api/admin/staff/'+id+'/access').set('x-ej','1').send({workspaces:[]}).expect(400);
+    await db.run('DELETE FROM staff_workspaces WHERE user_id=?',[id]);
+    expect(await places()).toEqual([]);
+    await operator.get('/api/auth/me').set('x-ej-workspace','2').expect(200);
+    await operator.get('/api/ops/orders').expect(403);
+  });
+});
+
+
+it('lets campus staff enrol and find a student without loading the full directory', async () => {
+  const data={idCardNo:'COUNTERNEW',name:'Counter enrolment',hostelId,roomNo:'34'};
+  const created=await post(staff,'/api/ops/enrol-student',data);
+  expect(created.status,created.body.error).toBe(201);
+  expect(created.body.codes[0].idCardNo).toBe(data.idCardNo);
+  expect((await staff.get('/api/ops/students')).body.rows).toEqual([]);
+  const search=await staff.get('/api/ops/students?q=Test%20Hostel&limit=500');
+  expect(search.body.rows.some((x:{id_card_no:string})=>x.id_card_no===data.idCardNo)).toBe(true);
+  await admin.post('/api/ops/enrol-student').set('x-ej','1').set('x-ej-workspace','2').send(data).expect(403);
+});
+
+it('returns at most ten recent orders per staff report page with payment received on each order', async () => {
+  const {db}=await import('../server/db.js');
+  const me=(await staff.get('/api/auth/me')).body.user;
+  const path='/api/admin/staff/'+me.id+'/report?from=2020-01-01&to=2099-12-31';
+  const rows=await db.all(`SELECT id,order_no,received_at,weight_kg,CASE WHEN payment_status='PAID' THEN amount ELSE 0 END AS collected
+    FROM orders WHERE received_by=? AND workspace_id=1 AND status!='CANCELLED' AND day_key BETWEEN '2020-01-01' AND '2099-12-31' ORDER BY received_at DESC,id DESC`,[me.id]);
+  expect(rows.length).toBeGreaterThan(10);
+  for(const page of [0,1]) {
+    const r=await admin.get(path+'&page='+page).expect(200);
+    expect(r.body.order_page.rows).toEqual(rows.slice(page*10,page*10+10));
+    expect(r.body.order_page.more).toBe(rows.length>(page+1)*10);
+  }
+});
+
+describe('retail invoices',()=>{
+  it('bills a mixed basket using garment prices and a single GST and express charge, snapshots its items and saves a guest without login',async()=>{
+    const {db}=await import('../server/db.js');
+    const {verifySignoff}=await import('../server/signoff.js');
+    const services=(await retailOperator.get('/api/services').set('x-ej-workspace','2')).body.rows;
+    const dry=services.find((s:{name:string})=>s.name==='Dry cleaning');
+    await admin.patch('/api/admin/services/'+dry.id).set('x-ej','1').set('x-ej-workspace','2').send({garment_rates:[{name:'Coat',rate:150},{name:'Jacket',rate:100}]}).expect(200);
+    await admin.put('/api/admin/settings').set('x-ej','1').set('x-ej-workspace','2').send({gst_rate:5,express_enabled:true,express_fee:20}).expect(200);
+    const profile={name:'Customer Invoice',mobile:'9111100200',address:'12 Station Road'};
+    const body={...profile,items:[{serviceId:washServiceId,weightKg:2,clothesCount:4},{serviceId:dry.id,garment:'Coat',clothesCount:2}],
+      express:true,paymentMode:'UPI',requestId:'checkout-retry-invoice'};
+    const preview=await retailPost('ops/retail/quote',body);
+    expect(preview.status,preview.body.error).toBe(200);
+    expect(preview.body).toMatchObject({subtotal:360,express_fee:20,gst_amount:19,amount:399,clothes_count:6,weight_kg:2});
+    const staleBill=await retailPost('ops/retail/orders',{...body,quotedAmount:390});
+    expect(staleBill.status).toBe(409);
+    expect(staleBill.body.details.code).toBe('PRICE_CHANGED');
+    expect(await db.get('SELECT user_id FROM customers WHERE mobile=?',[profile.mobile])).toBeUndefined();
+    const bad=await retailPost('ops/retail/orders',{...body,items:[{serviceId:dry.id,garment:'Unknown',clothesCount:1}]});
+    expect(bad.status).toBe(422);
+    expect(await db.get('SELECT user_id FROM customers WHERE mobile=?',[profile.mobile])).toBeUndefined();
+    const [one,two]=await Promise.all([retailPost('ops/retail/orders',body),retailPost('ops/retail/orders',body)]);
+    expect([one.status,two.status].sort()).toEqual([200,201]);
+    expect(one.body.id).toBe(two.body.id);
+    expect(one.body).toMatchObject({intake_mode:'UPI',paid_method:'UPI',payment_status:'PAID',dropoff_ack:'COUNTER',customer_type:'NON_STUDENT',id_card_no:null,gst_amount:19,amount:399});
+    expect(one.body.items).toHaveLength(2);
+    const correction=await retailOperator.patch('/api/ops/orders/'+one.body.id).set('x-ej','1').set('x-ej-workspace','2')
+      .send({weightKg:1,clothesCount:5,reason:'Entered wrong count'}).expect(409);
+    expect(correction.body.error).toContain('itemised invoice');
+    const customerId=one.body.student_id;
+    expect(await db.get('SELECT login_id,active FROM users WHERE id=?',[customerId])).toEqual({login_id:null,active:0});
+    expect(await db.get('SELECT user_id FROM students WHERE user_id=?',[customerId])).toBeUndefined();
+    const proof=await db.get<{id:number}>("SELECT id FROM order_signoffs WHERE order_id=? AND kind='DROPOFF'",[one.body.id]);
+    expect(await verifySignoff(proof!.id)).toBe(true);
+    await admin.patch('/api/admin/services/'+dry.id).set('x-ej','1').set('x-ej-workspace','2').send({garment_rates:[{name:'Coat',rate:200}]}).expect(200);
+    const detail=await retailOperator.get('/api/ops/orders/'+one.body.id).set('x-ej-workspace','2').expect(200);
+    expect(detail.body.items[1]).toMatchObject({garment:'Coat',rate:150,amount:300,weight_kg:0});
+    const history=await retailOperator.get('/api/ops/orders?customerId='+customerId+'&customerType=NON_STUDENT&q=9111100200').set('x-ej-workspace','2').expect(200);
+    expect(history.body.total).toBe(1);
+    const backup=await admin.get('/api/admin/backup').set('x-ej-workspace','2').expect(200);
+    expect(backup.body.tables.invoice_items.filter((row:{order_id:number})=>row.order_id===one.body.id)).toHaveLength(2);
+    const excel=await admin.get('/api/admin/export?from=2020-01-01&to=2099-12-31&customerType=NON_STUDENT').set('x-ej-workspace','2').buffer(true).parse((r,cb)=>{const chunks:Buffer[]=[];r.on('data',(chunk:Buffer)=>chunks.push(chunk));r.on('end',()=>cb(null,Buffer.concat(chunks)));}).expect(200);
+    const workbook=new ExcelJS.Workbook();
+    await workbook.xlsx.load(excel.body);
+    const invoice=workbook.getWorksheet('Invoice items')!;
+    const lines=invoice.getRows(2,invoice.rowCount - 1)!.filter(row=>row.getCell(1).value===one.body.order_no);
+    expect(lines).toHaveLength(2);
+    expect(lines[1].getCell(4).value).toBe('Coat');
+    expect(lines[1].getCell(6).value).toBe(150);
+    await staff.get('/api/ops/customers/'+customerId).expect(403);
+    await staff.get('/api/ops/orders/'+one.body.id).expect(404);
   });
 });

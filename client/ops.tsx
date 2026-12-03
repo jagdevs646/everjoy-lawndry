@@ -1,6 +1,7 @@
 /* Building blocks shared by the staff counter and the admin office. */
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api, Complaint, Hostel, Order, Plan, Service, Student, Usage } from './api';
+import { InvoiceQuote, InvoiceSummary } from './invoice';
 import { eventLabel } from './student';
 import { CodeEntry, isConfirmed, SignoffRecord, useSignRules } from './signoff';
 import { ago, kg, planPeriod, plural, rupees, semesterOptions, shrinkPhoto, toast, useAction, useFormAction, useLoad, when } from './lib';
@@ -21,7 +22,7 @@ const isOpen = (o: Order) => ['RECEIVED', 'WASHING', 'READY'].includes(o.status)
 /* ------------------------------------------------------------ order sheet */
 
 export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: number; close: () => void; onChanged?: () => void; isAdmin: boolean; payFirst: boolean }) {
-  const d = useLoad(() => api<Order>(`/ops/orders/${id}`), [id]);
+  const d = useLoad(() => api<Order & Partial<InvoiceQuote>>(`/ops/orders/${id}`), [id]);
   const [mode, setMode] = useState<'view' | 'handover' | 'fix' | 'cancel' | 'pay' | 'waive' | 'card' | 'sign' | 'dropoff-override'>('view');
   const { busy, run } = useAction();
   const changed = (o: Order) => { d.set(o); setMode('view'); onChanged?.(); };
@@ -29,6 +30,7 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
     if (await run(() => api('/ops/orders/status', { body: { ids: [id], status } }), `Marked ${status === 'READY' ? 'ready' : status.toLowerCase()}`)) { await d.reload(); onChanged?.(); }
   };
   const o = d.data;
+  const person = o?.customer_type === 'NON_STUDENT' ? 'customer' : 'student';
   return (
     <Sheet title={o ? o.order_no : 'Order'} onClose={close} size="md" className="order-sheet">
       {!o ? (d.error ? <ErrorNote error={d.error} retry={d.reload} /> : <Loading />) : mode === 'handover' ? (
@@ -61,36 +63,39 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
             <div><dt>{o.ready_at ? 'Ready' : 'Expected'}</dt><dd>{when(o.ready_at || o.expected_at, 'short')}</dd></div>
             {o.delivered_at && <div><dt>Handed over</dt><dd>{when(o.delivered_at, 'short')}<small>{o.delivered_by_name}</small></dd></div>}
             <div><dt>Service</dt><dd>{serviceLine(o)}{o.customer_kind === 'WALKIN' ? <small>Walk-in customer</small> : null}</dd></div>
-            {o.amount > 0 && <div><dt>Amount</dt><dd>{rupees(o.amount)}<small>{o.charge_note || (o.extra_kg ? `${kg(o.extra_kg)} over limit` : '')}{o.paid_ref ? ` Ref ${o.paid_ref}` : ''}</small></dd></div>}
+            {o.amount > 0 && !o.items?.length && <div><dt>Amount</dt><dd>{rupees(o.amount)}<small>{o.charge_note || (o.extra_kg ? `${kg(o.extra_kg)} over limit` : '')}{o.paid_ref ? ` Ref ${o.paid_ref}` : ''}</small></dd></div>}
+            {o.intake_mode && <div><dt>Payment at intake</dt><dd>{o.intake_mode === 'CASH' ? 'Cash' : 'UPI'}</dd></div>}
           </dl>
+          {!!o.items?.length && <InvoiceSummary quote={{items:o.items, amount:o.amount, subtotal:o.subtotal ?? o.amount,
+            express_fee:o.express_fee ?? 0, gst_rate:o.gst_rate ?? 0, gst_amount:o.gst_amount ?? 0}}/>}
           {o.confirm_requests?.some(r => r.kind === 'PICKUP') && isOpen(o) && (
-            <button type="button" className="sf-callout" onClick={() => setMode('handover')}><Icon name="lock" />A hand-over code is waiting on the student’s phone<Icon name="next" size={18} /></button>
+            <button type="button" className="sf-callout" onClick={() => setMode('handover')}><Icon name="lock" />A hand-over code is waiting on the {person}’s phone<Icon name="next" size={18} /></button>
           )}
           {o.note && <p className="note-line"><Icon name="tag" size={16} />{o.note}</p>}
           {o.cancel_reason && <p className="note-line bad"><Icon name="x" size={16} />{o.cancel_reason}</p>}
           {isOpen(o) && (
             <>
-              {isAwaiting(o) && <p className="lane-note"><Icon name="lock" size={18} />Not confirmed: the student has not given the drop-off code yet{o.dropoff_ack === 'DISPUTED' ? ' and says something is wrong' : ''}. It doesn’t count as received and can’t move on until then.</p>}
+              {isAwaiting(o) && <p className="lane-note"><Icon name="lock" size={18} />The {person} still needs to confirm the drop-off{o.dropoff_ack === 'DISPUTED' ? ' and has reported a problem' : ''}. Once confirmed, the order can move on.</p>}
               <div className="status-row" role="group" aria-label="Change status">
                 {(['RECEIVED', 'WASHING', 'READY'] as const).map(s => (
                   <button key={s} className={o.status === s ? 'on' : ''} disabled={busy || o.status === s || isAwaiting(o)} onClick={() => setStatus(s)}>{s === 'READY' ? 'Ready' : s[0] + s.slice(1).toLowerCase()}</button>
                 ))}
               </div>
-              <Button tone="primary" size="lg" block icon="check" onClick={() => setMode('handover')}>Hand over to student</Button>
+              <Button tone="primary" size="lg" block icon="check" onClick={() => setMode('handover')}>Hand over to {person}</Button>
               <div className="minor-actions">
                 {o.payment_status === 'DUE' && <Button size="sm" icon="rupee" onClick={() => setMode('pay')}>Record payment</Button>}
                 <Button size="sm" icon="tag" onClick={() => setMode('card')}>{o.tag_no ? 'Change card' : 'Add card'}</Button>
-                {(isAdmin || o.status === 'RECEIVED') && <Button size="sm" icon="edit" onClick={() => setMode('fix')}>Correct weight or count</Button>}
+                {!o.items?.length && (isAdmin || o.status === 'RECEIVED') && <Button size="sm" icon="edit" onClick={() => setMode('fix')}>Correct weight or count</Button>}
                 {(isAdmin || o.status === 'RECEIVED') && <Button size="sm" tone="danger" icon="x" onClick={() => setMode('cancel')}>Cancel order</Button>}
                 {isAdmin && o.payment_status === 'DUE' && <Button size="sm" onClick={() => setMode('waive')}>Waive payment</Button>}
               </div>
             </>
           )}
-          <h3 className="sub">Student confirmation</h3>
+          <h3 className="sub">{person === 'customer' ? 'Counter and customer confirmations' : 'Student confirmation'}</h3>
           <SignoffRecord o={o} showEvidence />
           {isOpen(o) && !isConfirmed(o.dropoff_ack) && o.dropoff_ack !== 'OVERRIDE' && o.customer_kind !== 'WALKIN' && (
             <div className="minor-actions">
-              <Button size="sm" tone={isAwaiting(o) ? 'primary' : undefined} icon="lock" onClick={() => setMode('sign')}>Confirm the drop-off with the student’s code</Button>
+              <Button size="sm" tone={isAwaiting(o) ? 'primary' : undefined} icon="lock" onClick={() => setMode('sign')}>Confirm the drop-off with the {person}’s code</Button>
               {isAdmin && isAwaiting(o) && <Button size="sm" onClick={() => setMode('dropoff-override')}>Count as received without the code</Button>}
             </div>
           )}
@@ -104,11 +109,11 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
   );
 }
 
-export function StudentLine({ o, photoSize = 44 }: { o: Pick<Order, 'student_name' | 'id_card_no' | 'hostel_name' | 'room_no' | 'mobile' | 'student_photo'>; photoSize?: number }) {
+export function StudentLine({ o, photoSize = 44 }: { o: Pick<Order, 'student_name' | 'id_card_no' | 'hostel_name' | 'room_no' | 'mobile' | 'student_photo' | 'customer_type'>; photoSize?: number }) {
   return (
     <div className="student-line">
       <Avatar name={o.student_name || '?'} photo={o.student_photo} size={photoSize} />
-      <span><b>{o.student_name}</b><small>ID {o.id_card_no}, {o.hostel_name}, room {o.room_no}</small></span>
+      <span><b>{o.student_name}</b><small>{o.customer_type==='NON_STUDENT'?<>Non-student · {o.mobile}</>:<>ID {o.id_card_no}, {o.hostel_name}, room {o.room_no}</>}</small></span>
       {o.mobile && <a className="icon-btn" href={`tel:${o.mobile}`} aria-label={`Call ${o.student_name}`}><Icon name="phone" /></a>}
     </div>
   );
@@ -123,7 +128,7 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order;
   const rules = useSignRules();
   const [count, setCount] = useState(String(o.clothes_count));
   const [note, setNote] = useState('');
-  const [method, setMethod] = useState<'CASH' | 'UPI'>('CASH');
+  const [method, setMethod] = useState<'CASH' | 'UPI'>(o.intake_mode || 'CASH');
   const [ref, setRef] = useState('');
   const [override, setOverride] = useState(false);
   const [why, setWhy] = useState('');
@@ -131,6 +136,7 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order;
   const [askCode, setAskCode] = useState(!!waiting);
   const { busy, error, submit } = useFormAction();
   const walkIn = o.customer_kind === 'WALKIN';
+  const person = o.customer_type === 'NON_STUDENT' ? 'customer' : 'student';
   const mismatch = Number(count) !== o.clothes_count;
   const needsPay = o.payment_status === 'DUE';
   const codeNeeded = rules.sign_pickup && !walkIn && !override;
@@ -156,7 +162,7 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order;
       </div>
       {mismatch && (
         <Field label="Why is the count different?" error={!note.trim() ? 'Required when the count does not match' : null}>
-          <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. 1 shirt still drying, student informed" />
+          <input value={note} onChange={e => setNote(e.target.value)} placeholder={`e.g. 1 shirt still drying, ${person} informed`} />
         </Field>
       )}
       {needsPay && (
@@ -164,7 +170,7 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order;
           <b>Collect {rupees(o.amount)}{payFirst ? ' before handing over' : ''}</b>
           <Segmented label="Payment method" value={method} onChange={setMethod} options={[{ value: 'CASH', label: 'Cash' }, { value: 'UPI', label: 'UPI' }]} />
           {method === 'UPI' && <>
-            <UpiQr amount={o.amount} note={o.order_no} size={180} hint="Mark paid only after you see the payment on the student’s phone or in your UPI app." />
+            <UpiQr amount={o.amount} note={o.order_no} size={180} hint={`Mark paid after you see the payment on the ${person}’s phone or in your UPI app.`} />
             <input value={ref} onChange={e => setRef(e.target.value)} placeholder="UPI ref / last 4 digits (optional)" aria-label="UPI reference" />
           </>}
         </div>
@@ -175,8 +181,8 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order;
         <label className="check-line"><input type="checkbox" checked={override} onChange={e => setOverride(e.target.checked)} />Hand over without the code (admin)</label>
       )}
       {override && (
-        <Field label="Why can’t the student give the code?" hint="Saved in the register and the activity log.">
-          <input value={why} onChange={e => setWhy(e.target.value)} placeholder="e.g. phone battery dead; ID card and face checked" maxLength={200} />
+        <Field label={`Why can’t the ${person} give the code?`} hint="Saved in the register and the activity log.">
+          <input value={why} onChange={e => setWhy(e.target.value)} placeholder={person === 'customer' ? 'e.g. dead phone battery, contact details checked' : 'e.g. dead phone battery, ID card checked'} maxLength={200} />
         </Field>
       )}
       {error && <ErrorNote error={error} />}
@@ -253,7 +259,7 @@ function ReasonForm({ o, kind, onDone, onCancel }: { o: Order; kind: 'cancel' | 
 }
 
 function PayForm({ o, onDone, onCancel }: { o: Order; onDone: (o: Order) => void; onCancel: () => void }) {
-  const [method, setMethod] = useState<'CASH' | 'UPI'>('CASH');
+  const [method, setMethod] = useState<'CASH' | 'UPI'>(o.intake_mode || 'CASH');
   const [ref, setRef] = useState('');
   const { busy, error, submit } = useFormAction();
   const save = async (e: FormEvent) => {

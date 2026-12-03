@@ -9,16 +9,17 @@ import { signoffsFor } from './signoff.js';
 const ORDER_COLS = `o.id, o.order_no, o.student_id, o.hostel_name, o.room_no, o.mobile, o.weight_kg, o.clothes_count, o.service, o.note,
   o.status, o.within_kg, o.extra_kg, o.amount, o.payment_status, o.paid_method, o.paid_ref, o.paid_at, o.received_at, o.day_key,
   o.expected_at, o.ready_at, o.delivered_at, o.returned_count, o.cancel_reason,
-  o.service_id, o.service_name, o.unit, o.rate, o.charge_note, st.kind AS customer_kind, o.tag_no, u.photo AS student_photo,
+  o.service_id, o.service_name, o.unit, o.rate, o.charge_note, o.customer_type, o.intake_mode, o.subtotal, o.express_fee, o.gst_rate, o.gst_amount,
+  CASE WHEN u.account_type='GUEST' THEN 'WALKIN' WHEN u.account_type='CUSTOMER' THEN 'CUSTOMER' ELSE st.kind END AS customer_kind, o.tag_no, u.photo AS student_photo,
   o.dropoff_ack, o.dropoff_ack_at, o.pickup_ack, o.pickup_ack_at, o.dropoff_needed,
-  u.name AS student_name, st.id_card_no, rb.name AS received_by_name, dl.name AS delivered_by_name,
+  u.name AS student_name, CASE WHEN o.customer_type='STUDENT' THEN st.id_card_no END AS id_card_no, rb.name AS received_by_name, dl.name AS delivered_by_name,
   CASE WHEN o.status IN ('RECEIVED','WASHING') AND o.expected_at < ? THEN 1 ELSE 0 END AS late`;
-const ORDER_FROM = `FROM orders o JOIN users u ON u.id = o.student_id JOIN students st ON st.user_id = o.student_id
-  JOIN users rb ON rb.id = o.received_by LEFT JOIN users dl ON dl.id = o.delivered_by`;
+const ORDER_FROM = `FROM orders o JOIN users u ON u.id = o.student_id LEFT JOIN students st ON st.user_id = o.student_id
+  LEFT JOIN actor_names rb ON rb.id = o.received_by LEFT JOIN actor_names dl ON dl.id = o.delivered_by`;
 
 export type OrderFilters = {
   status?: string; q?: string; from?: string; to?: string; hostel?: string; payment?: string; studentId?: number;
-  limit?: number; offset?: number;
+  limit?: number; offset?: number; customerType?:string; customerId?:number;
 };
 
 /** WHERE clause and its positional params, in the order the `?`s appear. */
@@ -36,6 +37,8 @@ function orderWhere(f: OrderFilters, now: string) {
   if (f.hostel) { where.push('o.hostel_name = ?'); p.push(f.hostel); }
   if (f.from) { where.push('o.day_key >= ?'); p.push(f.from); }
   if (f.to) { where.push('o.day_key <= ?'); p.push(f.to); }
+  if (f.customerType) { where.push('o.customer_type = ?'); p.push(f.customerType); }
+  if (f.customerId) { where.push("o.customer_type='NON_STUDENT' AND o.student_id = ?"); p.push(f.customerId); }
   if (f.studentId) { where.push('o.student_id = ?'); p.push(f.studentId); }
   if (f.q) {
     const q = f.q.trim();
@@ -59,13 +62,14 @@ export async function listOrders(f: OrderFilters) {
 export async function orderDetail(id: number, opts: { includeQr?: boolean } = {}): Promise<Record<string, any>> {
   const o = await db.get<Record<string, unknown>>(`SELECT ${ORDER_COLS}${opts.includeQr ? ', o.qr_token' : ''} ${ORDER_FROM} WHERE o.id = ?`, [nowIso(), id]);
   if (!o) throw new HttpError(404, 'Order not found.');
-  const events = await db.all(`SELECT e.type, e.note, e.at, u.name AS by_name, u.role AS by_role FROM order_events e LEFT JOIN users u ON u.id = e.by_user WHERE e.order_id = ? ORDER BY e.id`, [id]);
+  const events = await db.all(`SELECT e.type, e.note, e.at, u.name AS by_name, u.role AS by_role FROM order_events e LEFT JOIN actor_names u ON u.id = e.by_user WHERE e.order_id = ? ORDER BY e.id`, [id]);
   const signoffs = await signoffsFor(id, !!opts.includeQr);
   // Codes the counter is waiting for (staff see the status, never the code).
   const requests = opts.includeQr ? [] : (await db.all<Record<string, unknown> & { expires_at: string }>(`SELECT r.kind, r.returned_count, r.note, r.pay_method, r.status, r.reason, r.tries,
-      r.created_at, r.expires_at, u.name AS staff_name FROM confirm_requests r JOIN users u ON u.id = r.staff_id WHERE r.order_id = ? AND r.expires_at > ?`, [id, nowIso()]))
+      r.created_at, r.expires_at, u.name AS staff_name FROM confirm_requests r JOIN actor_names u ON u.id = r.staff_id WHERE r.order_id = ? AND r.expires_at > ?`, [id, nowIso()]))
     .map(r => ({ ...r, seconds_left: Math.max(0, Math.round((Date.parse(r.expires_at) - Date.now()) / 1000)) }));
-  return { ...o, events, signoffs, confirm_requests: requests };
+  const items = await db.all('SELECT line_no,service_id,service_name,garment,unit,rate,weight_kg,clothes_count,amount,within_kg,extra_kg FROM invoice_items WHERE order_id=? ORDER BY line_no',[id]);
+  return { ...o, items, events, signoffs, confirm_requests: requests };
 }
 
 export async function findOrderByCode(code: string) {
@@ -116,7 +120,7 @@ const STUDENT_COLS = `u.id, u.name, u.mobile, u.login_id, u.active, u.created_at
   st.id_card_no, st.hostel_id, h.name AS hostel_name, st.room_no, st.status, st.review_note, st.reviewed_at, rv.name AS reviewed_by_name,
   st.kind, st.valid_until, st.valid_from, st.claimable, st.claimed_at, st.pending_hostel_id, ph.name AS pending_hostel_name, st.pending_room_no, st.change_requested_at,
   u.photo, st.email, st.email_verified_at, st.left_at`;
-const STUDENT_FROM = `FROM users u JOIN students st ON st.user_id = u.id JOIN hostels h ON h.id = st.hostel_id LEFT JOIN users rv ON rv.id = st.reviewed_by
+const STUDENT_FROM = `FROM users u JOIN students st ON st.user_id = u.id AND st.kind!='WALKIN' JOIN hostels h ON h.id = st.hostel_id LEFT JOIN users rv ON rv.id = st.reviewed_by
   LEFT JOIN hostels ph ON ph.id = st.pending_hostel_id`;
 
 export async function studentProfile(id: number) {
@@ -145,8 +149,8 @@ export async function listStudents(f: { q?: string; status?: string; hostelId?: 
   if (f.q) {
     const q = f.q.trim();
     const like = likeContains(q);
-    where.push("(LOWER(st.id_card_no) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.mobile) LIKE LOWER(?) ESCAPE '\\' OR st.room_no = ?)");
-    p.push(like, like, like, q);
+    where.push("(LOWER(st.id_card_no) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.mobile) LIKE LOWER(?) ESCAPE '\\' OR st.room_no = ? OR LOWER(h.name) LIKE LOWER(?) ESCAPE '\\' OR CAST(h.id AS TEXT) = ?)");
+    p.push(like, like, like, q, like, q);
   }
   const sql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const limit = Math.min(Math.max(Math.trunc(Number(f.limit)) || 50, 1), 1000);
