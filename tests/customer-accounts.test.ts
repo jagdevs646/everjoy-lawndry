@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app.js';
 import { db, insertId } from '../server/db.js';
 import { outbox } from '../server/mail.js';
@@ -58,6 +58,24 @@ beforeAll(async () => {
 });
 
 describe('registered retail accounts', () => {
+  it('allows password registration by default in production when email delivery is unavailable', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('BREVO_API_KEY', '');
+    vi.stubEnv('MAIL_FROM', '');
+    try {
+      const browser = request.agent(app);
+      const created = await signup(browser, account('9876120099')).expect(201);
+      expect(created.body.user.account_type).toBe('CUSTOMER');
+      const existing = await guestOrder('9876120098');
+      const attempt = await signup(request.agent(app), account('9876120098')).expect(409);
+      expect(attempt.body.details.code).toBe('CUSTOMER_CLAIM_REQUIRED');
+      const record = await db.get('SELECT account_type FROM users WHERE id=?', [existing.guest]);
+      expect(record?.account_type).toBe('GUEST');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('verifies the email, keeps customer home scoped and supports password login and reset', async () => {
     const data = account('9876120001');
     const browser = request.agent(app);

@@ -902,6 +902,7 @@ function Settings({ retail }: { retail:boolean }) {
             </section>
             {retail && <section className="ad-card settings-group">
               <h2>Customer sign-in</h2>
+              <MailStatus />
               <Switch checked={draft.student_email_otp} onChange={v=>setDraft({...draft,student_email_otp:v})}
                 label="Email codes for new accounts and devices"/>
             </section>}
@@ -1379,7 +1380,7 @@ function MailStatus() {
   if (!m.data) return null;
   if (m.data.configured) return <p className="mail-ok"><Icon name="check" size={16} />Email is set up. Codes are sent from {m.data.from}.</p>;
   if (m.data.local) return <p className="muted small">Test server: codes are printed in the server window instead of emailed.</p>;
-  return <p className="mail-off"><Icon name="alert" size={16} />Email is not set up on the server yet, so email codes are off. See SECURITY-TODO.md → “Email codes (Brevo)”.</p>;
+  return <p className="mail-off"><Icon name="alert" size={16} />Set up a sender on the server before enabling email codes.</p>;
 }
 
 type Series = { prefix: string; suffix: string; from: number; to: number; pad: number; blocked?: CardBlock[] };
