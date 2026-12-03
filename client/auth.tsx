@@ -68,6 +68,15 @@ export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
     <div className="public">
       <aside className="public-art" aria-hidden="true">
         <Brand />
+        <div className="demo-tag-hanger">
+          <div className="demo-tag">
+            <span className="demo-tag-hole" />
+            <span className="demo-tag-no">EJ-1042</span>
+            <span className="demo-tag-line">14 clothes, 4.2 kg</span>
+            <span className="demo-tag-line">In: Mon, 10:15 AM</span>
+            <span className="demo-tag-qr"><Icon name="qr" size={54} /></span>
+          </div>
+        </div>
         <p className="public-pitch">Campus &amp; counter services</p>
       </aside>
       <main className="public-main">
