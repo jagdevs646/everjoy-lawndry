@@ -337,14 +337,14 @@ export function SlipQr({ orderId, slipKey, size = 220 }: { orderId: number; slip
   );
 }
 
-export function QrImage({ text, size = 240, dark = '#1B2A4A' }: { text: string; size?: number; dark?: string }) {
+export function QrImage({ text, size = 240, dark = '#1B2A4A', alt = 'QR code for this laundry slip' }: { text: string; size?: number; dark?: string; alt?: string }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let live = true;
     QRCode.toDataURL(text, { margin: 1, width: size * 2, errorCorrectionLevel: 'M', color: { dark, light: '#FFFFFF' } }).then(u => live && setSrc(u)).catch(() => {});
     return () => { live = false; };
   }, [text, size, dark]);
-  return src ? <img className="qr-img" src={src} width={size} height={size} alt="QR code for this laundry slip" /> : <div className="qr-img" style={{ width: size, height: size }} />;
+  return src ? <img className="qr-img" src={src} width={size} height={size} alt={alt} /> : <div className="qr-img" style={{ width: size, height: size }} />;
 }
 
 /**
@@ -435,7 +435,7 @@ export function UpiQr({ amount, note, size = 200, showButton, hint }: { amount: 
     <div className="upi-qr">
       {info.has_upi_qr
         ? (img ? <img className="qr-img" src={img} width={size} height={size} alt="UPI QR code of the laundry" /> : <div className="qr-img" style={{ width: size, height: size }} />)
-        : <QrImage text={link} size={size} dark="#111111" />}
+        : <QrImage text={link} size={size} dark="#111111" alt="UPI QR code of the laundry" />}
       <p><b>Pay ₹{amount}</b>{info.upi_id ? <> to {info.upi_id}</> : null}{info.has_upi_qr ? <small>Enter the amount in your UPI app</small> : null}</p>
       {info.upi_id && <Button type="button" size="sm" onClick={async()=>{
         try { await navigator.clipboard.writeText(info.upi_id); toast('UPI ID copied'); }
