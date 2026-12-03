@@ -3,6 +3,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Announcement, api, ApiError, blobUrl, Complaint, download, saveDownload, Hostel, Order, Service, Student, User } from './api';
 import { Campuses, ScopePicker, officeScopes, officeLink, type Place } from './workspaces';
 import { selectedWorkspace, selectWorkspace } from './platform';
+import { CustomersList } from './retail-counter';
 import { ChangePassword } from './auth';
 import { ago, kg, planPeriod, plural, rupees, shiftDay, toast, todayKey, useAction, useFormAction, useLoad, useRoute, useScrollTop, when } from './lib';
 import { ComplaintSheet, OrderSheet, SemesterChips, StudentSheet } from './ops';
@@ -136,7 +137,7 @@ function Office({user,onSignOut,onUser,onCounter,place,places,page,refresh}: Off
           {!nav.some(n=>n.key===current.key) ? <section className="ad-card"><h2>Pick a campus or workspace</h2><ScopePicker places={places} selected={place} change={pick} specific/></section> : <>
           {current.key === '' && <OverviewPage open={open} place={place} />}
           {current.key === 'register' && <Register open={open} retail={retail} />}
-          {current.key === 'students' && (retail ? <CustomersList/> : <Students open={open} />)}
+          {current.key === 'students' && (retail ? <CustomersList openOrder={setOrderId} showHeading={false}/> : <Students open={open} />)}
           {current.key === 'complaints' && <Complaints onOpenOrder={setOrderId} />}
           {current.key === 'notices' && <Notices retail={retail} />}
           {current.key === 'stats' && <Stats />}
@@ -352,7 +353,7 @@ const monthStart = () => `${todayKey().slice(0, 7)}-01`;
 
 function Register({ open, retail }: { open: Openers; retail:boolean }) {
   const preset = (() => { try { const p = sessionStorage.getItem('ej-register-preset'); sessionStorage.removeItem('ej-register-preset'); return p; } catch { return null; } })();
-  const [f, setF] = useState({ q: '', from: preset ? '' : monthStart(), to: '', status: preset && preset !== 'DUE' ? preset : '', hostel: '', payment: preset === 'DUE' ? 'DUE' : '' });
+  const [f, setF] = useState({ q: '', customerType: '', from: preset ? '' : monthStart(), to: '', status: preset && preset !== 'DUE' ? preset : '', hostel: '', payment: preset === 'DUE' ? 'DUE' : '' });
   const hostels = useLoad(() => api<{ hostels: Hostel[] }>('/public/info'), []);
   const filters = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const grid = useGrid('register', [filters]);
@@ -363,7 +364,7 @@ function Register({ open, retail }: { open: Openers; retail:boolean }) {
   const exportXlsx = () => run(async () => {
     const from = f.from || '2000-01-01';
     const to = f.to || todayKey();
-    await download(`/admin/export?${new URLSearchParams(Object.entries({ from, to, status: f.status === 'OPEN' || f.status === 'LATE' ? '' : f.status, hostel: f.hostel, payment: f.payment }).filter(([, v]) => v))}`, 'everjoy-register.xlsx');
+    await download(`/admin/export?${new URLSearchParams(Object.entries({ from, to, status: f.status === 'OPEN' || f.status === 'LATE' ? '' : f.status, hostel: f.hostel, payment: f.payment, customerType:f.customerType }).filter(([, v]) => v))}`, 'everjoy-register.xlsx');
   }, 'Excel file downloaded');
   return (
     <div className="stack">
@@ -379,6 +380,9 @@ function Register({ open, retail }: { open: Openers; retail:boolean }) {
         {!retail && <select value={f.hostel} onChange={set('hostel')} aria-label="Hostel">
           <option value="">All hostels</option>{hostels.data?.hostels.map(h => <option key={h.id}>{h.name}</option>)}
         </select>}
+        <select value={f.customerType} onChange={set('customerType')} aria-label="Customer type">
+          <option value="">Any customer type</option><option value="STUDENT">Student</option><option value="NON_STUDENT">Non-student</option>
+        </select>
         <select value={f.payment} onChange={set('payment')} aria-label="Payment">
           <option value="">Any payment</option><option value="DUE">Due</option><option value="PAID">Paid</option><option value="WAIVED">Waived</option><option value="NONE">No charge</option>
         </select>
@@ -389,7 +393,7 @@ function Register({ open, retail }: { open: Openers; retail:boolean }) {
           <p className="muted small">{list.data.total} {list.data.total === 1 ? 'order' : 'orders'}{f.from ? ` from ${when(`${f.from}T12:00:00`, 'date')}` : ''}{f.to ? ` to ${when(`${f.to}T12:00:00`, 'date')}` : ''}</p>
           <GridFrame grid={grid} total={list.data.total} shown={list.data.rows.length}>
             <table className="ledger">
-              <thead><tr><th>Order</th><th>Card</th><th>Date in</th><th>{retail?'Customer':'Student'}</th>{!retail && <th>Room</th>}<th>Service</th><th className="num">Clothes</th><th className="num">Kg</th><th>Status</th><th>Payment</th><th>Handed over</th><th>Student confirmed</th></tr></thead>
+              <thead><tr><th>Order</th><th>Card</th><th>Date in</th><th>{retail?'Customer':'Student'}</th><th>Customer type</th>{!retail && <th>Room</th>}<th>Service</th><th className="num">Clothes</th><th className="num">Kg</th><th>Status</th><th>Payment</th><th>Handed over</th><th>Confirmation</th></tr></thead>
               <tbody>
                 {list.data.rows.map(o => (
                   <tr key={o.id} onClick={() => open.order(o.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && open.order(o.id)}>
@@ -397,12 +401,13 @@ function Register({ open, retail }: { open: Openers; retail:boolean }) {
                     <td>{o.tag_no ? <span className="card-no">{o.tag_no}</span> : <span className="muted">–</span>}</td>
                     <td>{when(o.received_at)}</td>
                     <td><b>{o.student_name}</b><small>{retail?o.mobile:o.id_card_no}</small></td>
+                    <td>{o.customer_type==='NON_STUDENT'?'Non-student':'Student'}</td>
                     {!retail && <td>{o.room_no}<small>{o.hostel_name}</small></td>}
                     <td>{o.service_name || 'Wash & fold'}{o.charge_note ? <small>{o.charge_note}</small> : null}</td>
                     <td className="num">{o.clothes_count}{o.returned_count != null && o.returned_count !== o.clothes_count && <small className="bad">{o.returned_count} back</small>}</td>
                     <td className="num">{Number(o.weight_kg).toFixed(1)}</td>
                     <td><StatusPill status={o.status} late={o.late} awaiting={isAwaiting(o)} /></td>
-                    <td>{o.amount > 0 ? <PayPill o={o} /> : <span className="muted">–</span>}</td>
+                    <td>{o.amount > 0 ? <PayPill o={o} /> : <span className="muted">–</span>}{o.intake_mode && <small>{o.intake_mode}</small>}</td>
                     <td>{o.delivered_at ? <>{when(o.delivered_at)}<small>{o.delivered_by_name}</small></> : <span className="muted">–</span>}</td>
                     <td><AckMarks o={o} /></td>
                   </tr>
@@ -1803,10 +1808,3 @@ function Stats() {
 const Kpi = ({ label, value, note, warn }: { label: string; value: string; note?: string; warn?: boolean }) => (
   <div className={`kpi${warn ? ' warn' : ''}`}><span>{label}</span><b>{value}</b>{note && <small>{note}</small>}</div>
 );
-
-export function CustomersList() {
-  const d=useLoad(()=>api<{rows:{user_id:number; name:string; mobile:string; address:string; orders:number}[]}>('/ops/customers'),[]);
-  if(!d.data) return d.error?<ErrorNote error={d.error} retry={d.reload}/>:<Loading/>;
-  return <section className="ad-card"><h2>Customers</h2>{!d.data.rows.length?<p>No customers yet.</p>:<table className="mini-table"><thead><tr><th>Name</th><th>Mobile</th><th>Address</th><th>Orders</th></tr></thead><tbody>
-    {d.data.rows.map(c=><tr key={c.user_id}><td>{c.name}</td><td>{c.mobile}</td><td>{c.address || '—'}</td><td>{c.orders}</td></tr>)}</tbody></table>}</section>;
-}

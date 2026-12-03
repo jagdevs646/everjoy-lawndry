@@ -3,6 +3,7 @@ import { InvoiceItems, InvoiceSummary, blankLine, type InvoiceLine, type Invoice
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Announcement, Hostel, api, ApiError, Order, Service, Student, User } from './api';
 import { selectedWorkspace, selectWorkspace } from './platform';
+import { CustomersList, RetailCounter } from './retail-counter';
 import { ChangePassword } from './auth';
 import { go, kg, plural, requestId, rupees, toast, useAction, useFormAction, useLoad, useRoute, useScrollTop, when } from './lib';
 import { CardInput, ComplaintsBoard, CounterStudent, HandOver, OpsSettings, OrderSheet, serviceLine, StudentFacts, StudentLine, StudentSheet } from './ops';
@@ -56,6 +57,7 @@ function CounterWorkspace({ user, onSignOut, onUser, onAdmin, locationPicker, re
   const [orderId, setOrderId] = useState<number | null>(null);
   const [studentId, setStudentId] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
+  const [retailOrder,setRetailOrder]=useState<Order|null>(null);
   const s = sum.data;
   useScrollTop(page);
   const isAdmin = user.role === 'ADMIN';
@@ -76,10 +78,14 @@ function CounterWorkspace({ user, onSignOut, onUser, onAdmin, locationPicker, re
         <button className="sf-user" onClick={() => setMenu(true)} aria-label="Account menu"><span className="avatar">{user.name.split(' ').map(x => x[0]).slice(0, 2).join('')}</span></button>
       </header>
       <main className="sf-main">
-        {page === 'counter' && <Counter settings={s?.settings} services={s?.services ?? []} onCreated={refresh} openOrder={setOrderId} openStudent={setStudentId} pending={s?.pending_students ?? 0} notices={s?.announcements ?? []} />}
-        {page === 'pickup' && <Pickup settings={s?.settings} onDone={refresh} openOrder={setOrderId} isAdmin={isAdmin} />}
-        {page === 'orders' && <Orders summary={s} onChanged={refresh} openOrder={setOrderId} />}
-        {page === 'students' && <Students openStudent={setStudentId} pending={s?.pending_students ?? 0} roomChanges={s?.room_changes ?? 0} />}
+        {page === 'counter' && retail && (retailOrder ? <Created o={retailOrder} onNext={()=>setRetailOrder(null)} onOpen={()=>setOrderId(retailOrder.id)}/> :
+          !s ? sum.error ? <ErrorNote error={sum.error} retry={sum.reload}/> : <Loading/> :
+          <RetailCounter settings={s.settings} services={s.services} onCreated={order=>{setRetailOrder(order);refresh();}}/>)}
+        {page === 'counter' && !retail && <Counter settings={s?.settings} services={s?.services ?? []} onCreated={refresh} openOrder={setOrderId} openStudent={setStudentId} pending={s?.pending_students ?? 0} notices={s?.announcements ?? []} />}
+        {page === 'pickup' && <Pickup retail={retail} settings={s?.settings} onDone={refresh} openOrder={setOrderId} isAdmin={isAdmin} />}
+        {page === 'orders' && <Orders retail={retail} summary={s} onChanged={refresh} openOrder={setOrderId} />}
+        {page === 'students' && retail && <div className="sf-page"><CustomersList openOrder={setOrderId}/></div>}
+        {page === 'students' && !retail && <Students openStudent={setStudentId} pending={s?.pending_students ?? 0} roomChanges={s?.room_changes ?? 0} />}
         {page === 'issues' && <div className="sf-page"><h1>Complaints</h1><ComplaintsBoard onOpenOrder={setOrderId} /></div>}
       </main>
       <nav className="sf-tabs" aria-label="Counter">
@@ -177,8 +183,6 @@ function FindStudent({ onFound }: { onFound: (s: CounterStudent) => void }) {
   const [code, setCode] = useState('');
   const [scan, setScan] = useState(false);
   const [suggestions, setSuggestions] = useState<Student[] | null>(null);
-  const [missed, setMissed] = useState(false);
-  const [walkIn, setWalkIn] = useState(false);
   const { busy, error, setError, submit } = useFormAction();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
@@ -187,14 +191,14 @@ function FindStudent({ onFound }: { onFound: (s: CounterStudent) => void }) {
     const r = await submit(() => api<{ student: CounterStudent | null; suggestions: Student[] }>(`/ops/students/lookup?code=${encodeURIComponent(value)}`));
     if (!r) return;
     if (r.student) onFound(r.student);
-    else { setSuggestions(r.suggestions); setMissed(true); if (!r.suggestions.length) setError(`No student with ID “${value}”. Ask them to register on the website first.`); }
+    else { setSuggestions(r.suggestions); if (!r.suggestions.length) setError(`No student with ID “${value}”. Ask them to register on the website first.`); }
   };
   const pick = async (id: number) => { const r = await submit(() => api<CounterStudent>(`/ops/students/${id}`)); if (r) onFound(r); };
   return (
     <div className="find">
       <form className="find-row" onSubmit={(e: FormEvent) => { e.preventDefault(); void lookup(); }}>
         <label className="sr-only" htmlFor="idcard">ID card no., name or room</label>
-        <input id="idcard" ref={input} className="find-input" value={code} onChange={e => { setCode(e.target.value); setSuggestions(null); setError(''); setMissed(false); }}
+        <input id="idcard" ref={input} className="find-input" value={code} onChange={e => { setCode(e.target.value); setSuggestions(null); setError(''); }}
           placeholder="ID card no., name or room" autoCapitalize="characters" autoComplete="off" spellCheck={false} enterKeyHint="search" />
         <Button tone="primary" size="lg" busy={busy} icon="search" aria-label="Find student" />
         <Button size="lg" type="button" icon="camera" onClick={() => setScan(!scan)} aria-label={scan ? 'Close camera' : 'Scan ID card'} className={scan ? 'on' : ''} />
@@ -211,34 +215,8 @@ function FindStudent({ onFound }: { onFound: (s: CounterStudent) => void }) {
           ))}
         </ul>
       )}
-      {missed && !walkIn && <button type="button" className="link-btn walkin-link" onClick={() => setWalkIn(true)}>Serve without registration</button>}
-      {walkIn && <WalkIn defaultMobile={/^\d{10}$/.test(code.trim()) ? code.trim() : ''} onFound={onFound} onCancel={() => setWalkIn(false)} />}
-    </div>
-  );
-}
 
-/** Quick counter entry for someone not registered (guest, staff member, day scholar). Normal prices apply. */
-function WalkIn({ defaultMobile, onFound, onCancel }: { defaultMobile: string; onFound: (s: CounterStudent) => void; onCancel: () => void }) {
-  const [f, setF] = useState({ name: '', mobile: defaultMobile });
-  const { busy, error, submit } = useFormAction();
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    const r = await submit(() => api<CounterStudent>('/ops/walk-in', { body: f }));
-    if (r) onFound(r);
-  };
-  return (
-    <form className="walkin stack" onSubmit={save}>
-      <p className="muted small">For someone without an account. They pay normal prices and get the order no. on the bag tag. The same mobile finds them next time.</p>
-      <div className="field-row">
-        <Field label="Name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} autoFocus autoCapitalize="words" /></Field>
-        <Field label="Mobile"><input value={f.mobile} onChange={e => setF({ ...f, mobile: e.target.value })} inputMode="tel" placeholder="10 digits" /></Field>
-      </div>
-      {error && <ErrorNote error={error} />}
-      <div className="btn-pair">
-        <Button tone="primary" busy={busy} disabled={f.name.trim().length < 2 || f.mobile.replace(/\D/g, '').length < 10}>Continue</Button>
-        <Button tone="plain" type="button" onClick={onCancel}>Cancel</Button>
-      </div>
-    </form>
+    </div>
   );
 }
 
@@ -378,6 +356,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
 
 function Created({ o, onNext, onOpen }: { o: Order; onNext: () => void; onOpen: () => void }) {
   const next = useRef<HTMLButtonElement>(null);
+  const retail = o.customer_type === 'NON_STUDENT';
   const rules = useSignRules();
   const [signed, setSigned] = useState(false);
   // When the student must sign, don't put the focus on "Next student".
@@ -392,11 +371,11 @@ function Created({ o, onNext, onOpen }: { o: Order; onNext: () => void; onOpen: 
         <p className="created-label">Order taken. Write this on the bag tag:</p>
         <p className="created-no">{o.order_no}</p>
       </>}
-      <p className="created-meta">{o.student_name}{o.customer_kind === 'WALKIN' ? '' : `, room ${o.room_no}`}. {serviceLine(o)}: {plural(o.clothes_count, 'piece')}{Number(o.weight_kg) > 0 ? `, ${kg(o.weight_kg)}` : ''}{o.amount ? `. ${rupees(o.amount)} due at pickup` : ''}.</p>
-      <p className="created-sub">{o.customer_kind === 'WALKIN' ? 'Walk-in: tell them the order no. They show it at pickup.' : 'The digital slip is already on the student’s phone.'}</p>
+      <p className="created-meta">{o.student_name}{retail ? ` · ${o.mobile || ''}` : `, room ${o.room_no}`}. {serviceLine(o)}: {plural(o.clothes_count, 'piece')}{Number(o.weight_kg) > 0 ? `, ${kg(o.weight_kg)}` : ''}{o.amount ? `. ${rupees(o.amount)} ${o.payment_status==='PAID'?'paid by '+(o.paid_method || o.intake_mode):'due at pickup'}` : ''}.</p>
+      <p className="created-sub">{o.customer_kind === 'WALKIN' ? 'Walk-in: tell them the order no. They show it at pickup.' : retail ? 'The digital slip is on the customer’s phone.' : 'The digital slip is already on the student’s phone.'}</p>
       {rules.sign_dropoff && o.customer_kind !== 'WALKIN' && !signed && <CodeEntry o={o} kind="DROPOFF" onDone={() => setSigned(true)} />}
-      {signed && <div className="code-done"><Icon name="check" size={22} /><span><b>Confirmed by the student</b><small>They gave the code from their phone.</small></span></div>}
-      <Button ref={next} tone={rules.sign_dropoff && !signed && o.customer_kind !== 'WALKIN' ? 'quiet' : 'primary'} size="lg" block icon="plus" onClick={onNext}>{rules.sign_dropoff && !signed && o.customer_kind !== 'WALKIN' ? 'Next student (not confirmed yet)' : 'Next student'}</Button>
+      {signed && <div className="code-done"><Icon name="check" size={22} /><span><b>Confirmed by the {retail?'customer':'student'}</b><small>They gave the code from their phone.</small></span></div>}
+      <Button ref={next} tone={rules.sign_dropoff && !signed && o.customer_kind !== 'WALKIN' ? 'quiet' : 'primary'} size="lg" block icon="plus" onClick={onNext}>{rules.sign_dropoff && !signed && o.customer_kind !== 'WALKIN' ? `Next ${retail?'customer':'student'} (not confirmed yet)` : retail?'Next customer':'Next student'}</Button>
       <Button block onClick={onOpen}>Open this order</Button>
     </div>
   );
@@ -404,7 +383,7 @@ function Created({ o, onNext, onOpen }: { o: Order; onNext: () => void; onOpen: 
 
 /* ----------------------------------------------------------------- pickup */
 
-function Pickup({ settings, onDone, openOrder, isAdmin }: { settings?: OpsSettings; onDone: () => void; openOrder: (id: number) => void; isAdmin?: boolean }) {
+function Pickup({ retail, settings, onDone, openOrder, isAdmin }: { retail:boolean; settings?: OpsSettings; onDone: () => void; openOrder: (id: number) => void; isAdmin?: boolean }) {
   const [code, setCode] = useState('');
   const [scan, setScan] = useState(true);
   const [found, setFound] = useState<Order | null>(null);
@@ -434,7 +413,7 @@ function Pickup({ settings, onDone, openOrder, isAdmin }: { settings?: OpsSettin
       <h1>Pickup</h1>
       {!found ? (
         <>
-          {scan ? <Scanner hint="Scan the QR on the student’s slip" onResult={lookup} /> : <Button size="lg" block icon="camera" onClick={() => setScan(true)}>Scan slip QR</Button>}
+          {scan ? <Scanner hint={retail?"Scan the QR on the customer’s slip":"Scan the QR on the student’s slip"} onResult={lookup} /> : <Button size="lg" block icon="camera" onClick={() => setScan(true)}>Scan slip QR</Button>}
           <form className="find-row" onSubmit={e => { e.preventDefault(); void lookup(code); }}>
             <label className="sr-only" htmlFor="orderno">Order number</label>
             <input id="orderno" className="find-input upper" value={code} onChange={e => setCode(e.target.value)} placeholder="or type card no. (A1002) or order no." autoCapitalize="characters" autoComplete="off" spellCheck={false} />
@@ -442,7 +421,7 @@ function Pickup({ settings, onDone, openOrder, isAdmin }: { settings?: OpsSettin
           </form>
           {error && <ErrorNote error={error} />}
           <h2 className="sub">Ready for pickup {ready.data ? `(${ready.data.total})` : ''}</h2>
-          <input className="filter-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Filter by name, room or ID" aria-label="Filter ready orders" />
+          <input className="filter-input" value={q} onChange={e => setQ(e.target.value)} placeholder={retail?"Filter by name, mobile or order no.":"Filter by name, room or ID"} aria-label="Filter ready orders" />
           {!ready.data ? <Loading /> : !ready.data.rows.length ? <Empty icon="check" title="Nothing waiting">Orders marked ready show up here.</Empty> : (
             <ul className="order-rows">
               {ready.data.rows.map(o => <OrderRow key={o.id} o={o} onOpen={() => { setFound(null); void lookup(o.order_no); }} />)}
@@ -465,7 +444,7 @@ function Pickup({ settings, onDone, openOrder, isAdmin }: { settings?: OpsSettin
             <>
               <div className={`verify${found.via !== 'QR' ? ' strict' : ''}`}>
                 <StudentLine o={found} photoSize={96} />
-                <p>{found.via === 'QR' ? 'Slip QR verified. Check the face matches the photo and the ID card.'
+                <p>{found.customer_type==='NON_STUDENT' ? 'Match the order number, customer name and mobile before handover.' : found.via === 'QR' ? 'Slip QR verified. Check the face matches the photo and the ID card.'
                   : found.via === 'CARD' ? `Found by card ${found.tag_no}: check the person matches the photo and their ID card before handing over.`
                   : 'Typed order no.: check the student’s physical ID card before handing over.'}</p>
               </div>
@@ -487,7 +466,7 @@ function OrderRow({ o, onOpen, selectable, selected, onSelect }: { o: Order; onO
         : onSelect && <span className="row-check lock" title="Waiting for the student’s code"><Icon name="lock" size={18} /></span>}
       <button onClick={onOpen}>
         <span className="or-no">{o.tag_no ? <span className="card-no">{o.tag_no}</span> : o.order_no}{o.tag_no && <small>{o.order_no}</small>}</span>
-        <span className="or-who"><b>{o.student_name}</b><small>{o.hostel_name}, room {o.room_no}</small></span>
+        <span className="or-who"><b>{o.student_name}</b><small>{o.customer_type==='NON_STUDENT'?<>Non-student · {o.mobile}</>:<>{o.hostel_name}, room {o.room_no}</>}</small></span>
         <span className="or-load">{o.clothes_count}<small>pcs</small></span>
         <span className="or-load">{Number(o.weight_kg).toFixed(1)}<small>kg</small></span>
         <span className="or-state"><StatusPill status={o.status} late={o.late} awaiting={isAwaiting(o)} />{o.payment_status === 'DUE' && <PayPill o={o} />}<small>{o.status === 'READY' ? `since ${when(o.ready_at, 'time')}` : `due ${when(o.expected_at, 'short')}`}</small></span>
@@ -506,7 +485,7 @@ const LANES = [
 ] as const;
 type Lane = typeof LANES[number]['key'];
 
-function Orders({ summary, onChanged, openOrder }: { summary?: Summary; onChanged: () => void; openOrder: (id: number) => void }) {
+function Orders({ retail, summary, onChanged, openOrder }: { retail:boolean; summary?: Summary; onChanged: () => void; openOrder: (id: number) => void }) {
   const [lane, setLane] = useState<Lane>('RECEIVED');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<Set<number>>(new Set());
@@ -518,7 +497,7 @@ function Orders({ summary, onChanged, openOrder }: { summary?: Summary; onChange
   const move = async (status: 'WASHING' | 'READY' | 'RECEIVED') => {
     const ids = [...sel];
     const r = await run(() => api<{ changed: number }>('/ops/orders/status', { body: { ids, status } }));
-    if (r) { toast(`${plural(r.changed, 'order')} moved to ${status === 'READY' ? 'Ready' : status.toLowerCase()}${status === 'READY' ? '. Students were notified.' : ''}`); setSel(new Set()); void list.reload(); onChanged(); }
+    if (r) { toast(`${plural(r.changed, 'order')} moved to ${status === 'READY' ? 'Ready' : status.toLowerCase()}${status === 'READY' && !retail ? '. Students were notified.' : ''}`); setSel(new Set()); void list.reload(); onChanged(); }
   };
   // Orders the student has not confirmed with the code stay where they are: they can't be selected to move.
   const movable = rows.filter(r => !isAwaiting(r));
@@ -536,7 +515,7 @@ function Orders({ summary, onChanged, openOrder }: { summary?: Summary; onChange
         ))}
       </div>
       <div className="orders-tools">
-        <input className="filter-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search order no., name, room or ID" aria-label="Search orders" />
+        <input className="filter-input" value={q} onChange={e => setQ(e.target.value)} placeholder={retail?"Search order no., name or mobile":"Search order no., name, room or ID"} aria-label="Search orders" />
         {movable.length > 0 && <label className="select-all"><input type="checkbox" checked={allOn} onChange={e => setSel(e.target.checked ? new Set(movable.map(r => r.id)) : new Set())} />Select all</label>}
       </div>
       {!list.data ? (list.error ? <ErrorNote error={list.error} retry={list.reload} /> : <Loading />) : !rows.length ? <Empty icon="washer" title={lane === 'LATE' ? 'Nothing is late' : `No orders in ${lane.toLowerCase()}`} /> : (

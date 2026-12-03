@@ -220,3 +220,13 @@ html[data-theme='staff'] h1 { font-stretch: 85%; font-weight: 800; letter-spacin
 .sf-top .counter-location { padding:.25rem .45rem; flex-wrap:wrap; font-size:.85rem; gap:.25rem; min-width:0; max-width:55% }
 .sf-top .counter-location select { max-width:100%; width:auto; padding:.25rem; height:2.2rem; color:#231f1a; background:white }
 @media(max-width:640px){ .sf-top:has(.counter-location) .sf-today { display:none } }
+.retail-directory { min-width:0 }
+.retail-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:1rem }
+.retail-order { display:grid; align-items:start; gap:1.25rem }
+.retail-form { min-width:0; margin:0; border:0; padding:0 }
+.retail-form textarea,.retail-directory textarea { min-height:4.5rem }
+.retail-matches li button { text-align:start }
+.retail-matches small { overflow-wrap:anywhere }
+.retail-bill { --ink:#252525; --ink-2:#433e34; --muted:#5d574b; --line:#c4bba3; --surface:#fffdf6; --surface-2:#f0e8d4; --field-bg:white; background:#fff9e9; color:#252525; padding:1rem; border:1px solid #c4bba3; border-radius:.65rem; min-width:0 }
+.retail-bill .field-label,.retail-bill .switch-text,.retail-bill .muted { color:#443d31 }
+@media(min-width:980px){html[data-device='web'] .retail-order{grid-template-columns:minmax(0,1.25fr) minmax(17rem,1fr)}}
