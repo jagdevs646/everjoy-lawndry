@@ -414,31 +414,51 @@ export function usePaymentInfo() {
   return info;
 }
 
-/**
- * The QR a student scans with GPay / PhonePe / Paytm. The admin's uploaded QR image is shown if there
- * is one; otherwise a QR is drawn from the UPI ID with the amount filled in.
- */
+async function upiIdFromQr(photo: Blob, scannerId: string) {
+  const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
+  if (!document.getElementById(scannerId)) return '';
+  const reader = new Html5Qrcode(scannerId, { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose: false });
+  const text = await reader.scanFile(new File([photo], 'payment-qr', { type: photo.type }), false);
+  const link = new URL(text.trim());
+  if (link.protocol !== 'upi:' || link.hostname !== 'pay') return '';
+  const id = link.searchParams.get('pa')?.trim() || '';
+  return /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+$/.test(id) ? id : '';
+}
+
+/** Show the workspace payment QR, recipient ID and payment action. */
 export function UpiQr({ amount, note, size = 200, showButton, hint }: { amount: number; note?: string; size?: number; showButton?: boolean; hint?: string }) {
   const info = usePaymentInfo();
+  const scanId = useId();
   const [img, setImg] = useState('');
+  const [qrId, setQrId] = useState('');
   useEffect(() => {
     if (!info?.has_upi_qr) return;
     let url = '';
     let live = true;
-    blobUrl('/upi-qr').then(u => { url = u; if (live) setImg(u); else URL.revokeObjectURL(u); }).catch(() => {});
+    api<Blob>('/upi-qr', { as: 'blob' }).then(async photo => {
+      if (!live) return;
+      url = URL.createObjectURL(photo);
+      setImg(url);
+      if (!info.upi_id) {
+        const id = await upiIdFromQr(photo, scanId);
+        if (live) setQrId(id);
+      }
+    }).catch(() => {});
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [info?.has_upi_qr]);
+  }, [info?.has_upi_qr, info?.upi_id, scanId]);
   if (!info) return null;
-  if (!info.has_upi_qr && !info.upi_id) return <p className="muted small">UPI is not set up yet. Take cash, or ask the admin to add the UPI QR.</p>;
-  const link = info.upi_id ? `upi://pay?pa=${encodeURIComponent(info.upi_id)}&pn=${encodeURIComponent(info.upi_name || 'Everjoy Lawndry')}&am=${amount}&cu=INR${note ? `&tn=${encodeURIComponent(note)}` : ''}` : '';
+  const recipient = info.upi_id || qrId;
+  if (!info.has_upi_qr && !recipient) return <p className="muted small">UPI is not set up yet. Take cash, or ask the admin to add the UPI QR.</p>;
+  const link = recipient ? `upi://pay?pa=${encodeURIComponent(recipient)}&pn=${encodeURIComponent(info.upi_name || 'Everjoy Lawndry')}&am=${amount}&cu=INR${note ? `&tn=${encodeURIComponent(note)}` : ''}` : '';
   return (
     <div className="upi-qr">
+      {info.has_upi_qr && !info.upi_id && <div id={scanId} aria-hidden="true" style={{ position: 'fixed', left: -10000, width: 360 }} />}
       {info.has_upi_qr
         ? (img ? <img className="qr-img" src={img} width={size} height={size} alt="UPI QR code of the laundry" /> : <div className="qr-img" style={{ width: size, height: size }} />)
         : <QrImage text={link} size={size} dark="#111111" alt="UPI QR code of the laundry" />}
-      <p><b>Pay ₹{amount}</b>{info.upi_id ? <> to {info.upi_id}</> : null}{info.has_upi_qr ? <small>Enter the amount in your UPI app</small> : null}</p>
-      {info.upi_id && <Button type="button" size="sm" onClick={async()=>{
-        try { await navigator.clipboard.writeText(info.upi_id); toast('UPI ID copied'); }
+      <p><b>Pay ₹{amount}</b>{recipient ? <> to {recipient}</> : null}{info.has_upi_qr ? <small>Enter the amount in your UPI app</small> : null}</p>
+      {recipient && <Button type="button" size="sm" onClick={async()=>{
+        try { await navigator.clipboard.writeText(recipient); toast('UPI ID copied'); }
         catch { toast('Select the UPI ID above to copy it.'); }
       }}>Copy UPI ID</Button>}
       {showButton && link && <a className="btn btn-primary btn-md" href={link}><Icon name="rupee" size={18} /><span>Open UPI app</span></a>}
