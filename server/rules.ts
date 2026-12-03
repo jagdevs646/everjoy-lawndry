@@ -16,6 +16,7 @@ export const settingsSchema = z.object({
   monthly_kg_limit: z.coerce.number().min(0).max(500),              // 0 = no limit (free washing kg)
   allow_paid_extra: z.boolean(),                                    // over a free limit: let staff charge instead of refusing
   extra_rate_per_kg: z.coerce.number().min(0).max(10000),           // price of each kg over a free limit
+  gst_rate: z.coerce.number().min(0).max(100),
   express_enabled: z.boolean(),
   express_fee: z.coerce.number().min(0).max(10000),
   regular_turnaround_hours: z.coerce.number().min(1).max(720),
@@ -100,6 +101,7 @@ export const defaultSettings: Settings = {
   monthly_kg_limit: 0,
   allow_paid_extra: true,
   extra_rate_per_kg: 20,
+  gst_rate: 0,
   express_enabled: false,
   express_fee: 0,
   regular_turnaround_hours: 48,
@@ -172,28 +174,33 @@ export async function saveSettings(actorId: number, input: unknown): Promise<Set
 
 /* ---------------------------------------------------------------- services */
 
-export type Service = { id: number; name: string; unit: 'KG' | 'PIECE'; rate: number; hosteler_rate: number; uses_allowance: number; active: number; sort: number };
+export type GarmentRate = { name:string; rate:number };
+export type Service = { garment_rates:GarmentRate[]; id: number; name: string; unit: 'KG' | 'PIECE'; rate: number; hosteler_rate: number; uses_allowance: number; active: number; sort: number };
 
 export const serviceSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(40),
   unit: z.enum(['KG', 'PIECE']),
   rate: z.coerce.number().min(0).max(100000),
+  garment_rates: z.array(z.object({ name:z.string().trim().min(1).max(80), rate:z.coerce.number().min(0).max(100000) })).max(100).default([])
+    .refine(rows => new Set(rows.map(r=>r.name.toLowerCase())).size===rows.length, 'Each garment needs a different name'),
   hosteler_rate: z.coerce.number().min(0).max(100000),
   uses_allowance: z.boolean().default(false),
   active: z.boolean().default(true),
   sort: z.coerce.number().int().min(0).max(999).default(0),
-});
+}).refine(s => !s.garment_rates.length || s.unit === 'PIECE', 'Garment prices are per piece');
+
+type StoredService = Omit<Service,'garment_rates'> & { garment_rates:string };
+const serviceFields = 'id,name,unit,rate,hosteler_rate,uses_allowance,active,sort,garment_rates';
+function decodeService(row:StoredService):Service { return {...row,garment_rates:JSON.parse(row.garment_rates)}; }
 
 export async function listServices(includeHidden = false) {
-  return db.all<Service>(`SELECT id, name, unit, rate, hosteler_rate, uses_allowance, active, sort FROM services ${includeHidden ? '' : 'WHERE active = 1'} ORDER BY active DESC, sort, id`);
+  const rows = await db.all<StoredService>(`SELECT ${serviceFields} FROM services ${includeHidden ? '' : 'WHERE active = 1'} ORDER BY active DESC,sort,id`);
+  return rows.map(decodeService);
 }
-
 export async function getService(id?: number | null): Promise<Service> {
-  const s = id
-    ? await db.get<Service>('SELECT id, name, unit, rate, hosteler_rate, uses_allowance, active, sort FROM services WHERE id = ?', [id])
-    : await db.get<Service>('SELECT id, name, unit, rate, hosteler_rate, uses_allowance, active, sort FROM services WHERE active = 1 ORDER BY uses_allowance DESC, sort, id LIMIT 1');
-  if (!s) throw new HttpError(404, 'That service is not available.');
-  return s;
+  const row = await db.get<StoredService>('SELECT '+serviceFields+' FROM services '+(id ? 'WHERE id=?' : 'WHERE active=1 ORDER BY uses_allowance DESC,sort,id LIMIT 1'), id ? [id] : []);
+  if (!row) throw new HttpError(404, 'That service is not available.');
+  return decodeService(row);
 }
 
 /* ------------------------------------------------------------------- usage */
@@ -458,6 +465,14 @@ export type OrderInput = z.input<typeof orderInput>;
 type StudentRow = { id: number; name: string; mobile: string; active: number; status: string; room_no: string; hostel_name: string; id_card_no: string; kind: string; valid_until: string | null; valid_from: string | null };
 
 export async function studentForOrder(studentId: number): Promise<StudentRow> {
+  if (currentWorkspace().kind === 'RETAIL') {
+    const customer = await db.get<StudentRow>(`SELECT u.id, u.name, c.mobile, CASE WHEN u.account_type='GUEST' THEN 1 ELSE u.active END AS active,
+      'ACTIVE' AS status, '' AS room_no, '' AS hostel_name, '' AS id_card_no, NULL AS valid_until, NULL AS valid_from,
+      CASE WHEN u.account_type='GUEST' THEN 'WALKIN' ELSE 'CUSTOMER' END AS kind
+      FROM customers c JOIN users u ON u.id=c.user_id WHERE u.id=?`, [studentId]);
+    if (!customer) throw new HttpError(404, 'Customer not found.');
+    return customer;
+  }
   const s = await db.get<StudentRow>(`SELECT u.id, u.name, u.mobile, u.active, st.status, st.room_no, st.id_card_no, st.kind, st.valid_until, st.valid_from, h.name AS hostel_name
     FROM users u JOIN students st ON st.user_id = u.id JOIN hostels h ON h.id = st.hostel_id WHERE u.id = ?`, [studentId]);
   if (!s) throw new HttpError(404, 'Student not found.');
@@ -521,7 +536,7 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
   if ((service.unit === 'KG' || service.uses_allowance) && weight <= 0) throw new HttpError(422, 'Weight must be more than 0 kg.');
 
   const usage = invoice?.usage ?? await monthUsage(student.id, excludeOrderId);
-  if (s.max_active_orders && usage.active >= s.max_active_orders) throw new HttpError(422, `${student.name} already has ${usage.active} order(s) in progress (limit ${s.max_active_orders}). Collect them first.`);
+  if (currentWorkspace().kind === 'CAMPUS' && s.max_active_orders && usage.active >= s.max_active_orders) throw new HttpError(422, `${student.name} already has ${usage.active} order(s) in progress (limit ${s.max_active_orders}). Collect them first.`);
 
   // A correction keeps the plan and price the order was taken with (the plan may have ended since).
   const plan = snapshot ? { hosteler: snapshot.hosteler, label: snapshot.hosteler ? 'Hostel plan' : 'Normal prices' } : planStatus(student);
@@ -603,30 +618,39 @@ export async function createOrder(actorId: number, input: OrderInput, requestId?
       if (existing) return { ...existing, duplicate: true };
     }
     const q = await quote(input);
-    const settings = await getSettings();
-    const no = await nextOrderNo(settings.order_no_format);
-    const at = nowIso();
-    const token = crypto.randomBytes(16).toString('base64url');
-    const note = String(orderInput.parse(input).note || '') || null;
-    const id = await insertId(`INSERT INTO orders (workspace_id, order_no, student_id, hostel_name, room_no, mobile, weight_kg, clothes_count, service, note,
-        within_kg, extra_kg, amount, payment_status, qr_token, request_id, received_by, received_at, day_key, month_key, expected_at, updated_at,
-        service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed)
-      VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
-      no, q.student.id, q.student.hostel_name, q.student.room_no, q.student.mobile, q.weight_kg, q.clothes_count, q.express ? 'EXPRESS' : 'REGULAR', note,
-      q.within_kg, q.extra_kg, q.amount, q.amount > 0 ? 'DUE' : 'NONE', token, requestId ?? null, actorId, at, dayKey(), monthKey(), q.expected_at, at,
-      q.service.id, q.service.name, q.service.unit, q.service.rate, q.charge_note, q.plan.hosteler ? 1 : 0, q.tag_no, codeKey(no), q.tag_no ? codeKey(q.tag_no) : null,
-      // Students confirm the drop-off with the code on their phone; walk-in customers have no app.
-      settings.sign_dropoff && q.student.kind !== 'WALKIN' ? 1 : 0,
-    ]).catch((e: unknown) => {
-      if (q.tag_no && isUniqueError(e)) throw new HttpError(409, `Card ${q.tag_no} was just given to another basket. Use another card.`, { code: 'CARD_IN_USE' });
-      throw e;
-    });
-    const what = `${q.service.name}, ${q.clothes_count} clothes${q.weight_kg ? `, ${q.weight_kg} kg` : ''}${q.tag_no ? `, card ${q.tag_no}` : ''}`;
-    await addEvent(id, 'RECEIVED', what, actorId);
-    await notify(q.student.id, `Order ${no} received`, `${what}. Your digital slip is ready — keep it till pickup.${q.amount > 0 ? ` Amount due ₹${q.amount}.` : ''}`, id);
-    await logActivity(actorId, 'ORDER_CREATED', 'order', no, `${q.student.id_card_no}, ${what}${q.amount ? `, ₹${q.amount}` : ''}`);
-    return { id, order_no: no, duplicate: false };
+    return persistQuotedOrder(actorId,q,orderInput.parse(input).note || null,requestId);
   });
+}
+
+type QuoteFields = 'student'|'tag_no'|'weight_kg'|'clothes_count'|'express'|'within_kg'|'extra_kg'|'amount'|'expected_at'|'charge_note'|'plan';
+export type QuotedOrder = Pick<Awaited<ReturnType<typeof quote>>,QuoteFields> & {
+  service: {id:number|null;name:string;unit:'KG'|'PIECE'|null;rate:number|null};
+};
+
+/** Caller owns the transaction, idempotency check and server-side pricing. */
+export async function persistQuotedOrder(actorId:number, q:QuotedOrder, note:string|null, requestId?:string) {
+  const settings = await getSettings();
+  const no = await nextOrderNo(settings.order_no_format);
+  const at = nowIso();
+  const token = crypto.randomBytes(16).toString('base64url');
+  const id = await insertId(`INSERT INTO orders (workspace_id, order_no, student_id, hostel_name, room_no, mobile, weight_kg, clothes_count, service, note,
+      within_kg, extra_kg, amount, payment_status, qr_token, request_id, received_by, received_at, day_key, month_key, expected_at, updated_at,
+      service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed, customer_type)
+    VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+    no, q.student.id, q.student.hostel_name, q.student.room_no, q.student.mobile, q.weight_kg, q.clothes_count, q.express ? 'EXPRESS' : 'REGULAR', note,
+    q.within_kg, q.extra_kg, q.amount, q.amount > 0 ? 'DUE' : 'NONE', token, requestId ?? null, actorId, at, dayKey(), monthKey(), q.expected_at, at,
+    q.service.id, q.service.name, q.service.unit, q.service.rate, q.charge_note, q.plan.hosteler ? 1 : 0, q.tag_no, codeKey(no), q.tag_no ? codeKey(q.tag_no) : null,
+    // Students confirm the drop-off with the code on their phone; walk-in customers have no app.
+    settings.sign_dropoff && q.student.kind !== 'WALKIN' ? 1 : 0, currentWorkspace().kind === 'RETAIL' ? 'NON_STUDENT' : 'STUDENT',
+  ]).catch((e: unknown) => {
+    if (q.tag_no && isUniqueError(e)) throw new HttpError(409, `Card ${q.tag_no} was just given to another basket. Use another card.`, { code: 'CARD_IN_USE' });
+    throw e;
+  });
+  const what = `${q.service.name}, ${q.clothes_count} clothes${q.weight_kg ? `, ${q.weight_kg} kg` : ''}${q.tag_no ? `, card ${q.tag_no}` : ''}`;
+  await addEvent(id, 'RECEIVED', what, actorId);
+  await notify(q.student.id, `Order ${no} received`, `${what}. Your digital slip is ready — keep it till pickup.${q.amount > 0 ? ` Amount due ₹${q.amount}.` : ''}`, id);
+  await logActivity(actorId, 'ORDER_CREATED', 'order', no, `${q.student.id_card_no}, ${what}${q.amount ? `, ₹${q.amount}` : ''}`);
+  return { id, order_no: no, duplicate: false };
 }
 
 export async function addEvent(orderId: number, type: string, note: string | null, byUser: number | null) {
@@ -735,12 +759,13 @@ export async function correctOrder(actorId: number, id: number, weightKg: number
       plan_hosteler: number | null; rate: number | null; unit: 'KG' | 'PIECE' | null }>('SELECT * FROM orders WHERE id = ?', [id]);
     if (!o) throw new HttpError(404, 'Order not found.');
     if (!OPEN.includes(o.status)) throw new HttpError(409, 'Only orders still in progress can be corrected.');
+    if (await db.get('SELECT order_id FROM invoice_items WHERE order_id=?',[id])) throw new HttpError(409,'This itemised invoice has fixed prices. Cancel it and re-enter the correct items.');
     if (o.payment_status === 'PAID') throw new HttpError(409, 'This order is already paid; cancel and recreate it instead.');
     // Same per-student lock as createOrder, so a correction and a new order can't both pass the monthly limits.
     await db.lockRow('users', o.student_id);
     // A deliberate correction: weight over the free limit is charged rather than refused.
     // Orders from before plans existed were all hostel orders.
-    const snapshot: PriceSnapshot = { hosteler: o.plan_hosteler === null || o.plan_hosteler === undefined ? true : !!Number(o.plan_hosteler), rate: o.rate ?? null, unit: o.unit ?? null };
+    const snapshot: PriceSnapshot = { hosteler: currentWorkspace().kind === 'CAMPUS' && (o.plan_hosteler == null || Boolean(o.plan_hosteler)), rate: o.rate ?? null, unit: o.unit ?? null };
     const q = await quote({ studentId: o.student_id, serviceId: o.service_id ?? undefined, weightKg, clothesCount, express: o.service === 'EXPRESS', acceptExtra: true, note: '' }, id, snapshot);
     await db.run(`UPDATE orders SET weight_kg = ?, clothes_count = ?, within_kg = ?, extra_kg = ?, amount = ?, payment_status = ?, charge_note = ?, updated_at = ? WHERE workspace_id = ${workspaceId()} AND (id = ?)`,
       [q.weight_kg, q.clothes_count, q.within_kg, q.extra_kg, q.amount, q.amount > 0 ? (o.payment_status === 'WAIVED' ? 'WAIVED' : 'DUE') : 'NONE', q.charge_note, nowIso(), id]);

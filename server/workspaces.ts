@@ -100,8 +100,8 @@ workspaceRouter.post('/admin/workspaces', handle(async (req,res) => {
       SELECT ?,key,value,updated_at,updated_by FROM workspace_settings WHERE workspace_id=? AND key NOT IN ('order_no_format','upi_qr_file')`, [id,b.copy_from]);
     await db.run("INSERT INTO workspace_settings(workspace_id,key,value,updated_at) VALUES (?,'order_no_format',?,?)",
       [id,JSON.stringify({prefix:b.code+'-',suffix:'',start:1001,pad:0,reset:'NEVER'}),nowIso()]);
-    await db.run(`INSERT INTO services(workspace_id,name,unit,rate,hosteler_rate,uses_allowance,active,sort,created_at)
-      SELECT ?,name,unit,rate,hosteler_rate,uses_allowance,active,sort,created_at FROM services WHERE workspace_id=?`,[id,b.copy_from]);
+    await db.run(`INSERT INTO services(workspace_id,name,unit,rate,hosteler_rate,uses_allowance,active,sort,garment_rates,created_at)
+      SELECT ?,name,unit,rate,hosteler_rate,uses_allowance,active,sort,garment_rates,created_at FROM services WHERE workspace_id=?`,[id,b.copy_from]);
     for (const hostel of b.hostels) await db.run('INSERT INTO hostels(workspace_id,name) VALUES (?,?)',[id,hostel]);
     await inWorkspace({id,kind:'CAMPUS',...b},()=>logActivity((req as AuthedRequest).user.id,'CAMPUS_CREATED','workspace',id,b.name));
     return { id };
@@ -123,12 +123,7 @@ workspaceRouter.patch('/admin/workspaces/:id', handle(async (req,res) => {
   res.json({ok:true});
 }));
 
-workspaceRouter.get('/ops/customers', requireRole('STAFF','ADMIN'), handle(async (_req,res) => {
-  if (currentWorkspace().kind !== 'RETAIL') throw new HttpError(403, 'Choose the customers workspace.');
-  res.json({ rows: await db.all(`SELECT c.user_id,u.name,c.mobile,c.address,
-    (SELECT COUNT(*) FROM orders o WHERE o.student_id=c.user_id) AS orders
-    FROM customers c JOIN users u ON u.id=c.user_id ORDER BY u.name,c.user_id`) });
-}));
+
 
 export async function workingLocations(user: AuthedRequest['user'] | undefined) {
   const places = await visibleWorkspaces(user);

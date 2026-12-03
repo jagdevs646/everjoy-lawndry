@@ -1,4 +1,4 @@
-import { workspaceId } from '../workspace-context.js';
+import { currentWorkspace, workspaceId } from '../workspace-context.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -101,7 +101,7 @@ router.get('/ops/students/lookup', handle(async (req, res) => {
   const raw = String(req.query.code || '').trim();
   if (!raw) throw new HttpError(400, 'Enter or scan an ID card no.');
   const code = normaliseLogin(raw.replace(/^EJS:/i, ''));
-  const hit = await db.get<{ user_id: number }>('SELECT user_id FROM students WHERE id_card_no = ?', [code]);
+  const hit = await db.get<{ user_id: number }>("SELECT user_id FROM students WHERE id_card_no = ? AND kind != 'WALKIN'", [code]);
   if (hit) return res.json({ student: await counterCard(hit.user_id), suggestions: [] });
   res.json({ student: null, suggestions: raw.length >= 2 ? (await listStudents({ q: raw, limit: 8 })).rows : [] });
 }));
@@ -237,37 +237,12 @@ router.post('/ops/students/:id/room-change', handle(async (req, res) => {
   res.json(await counterCard(id));
 }));
 
-/* ---------------------------------------------------------------- walk-ins */
-
-/**
- * Quick counter registration for someone who isn't a registered student (not shown to students).
- * Walk-ins pay normal prices. The same mobile number finds the same customer again.
- */
-router.post('/ops/walk-in', handle(async (req, res) => {
-  const b = parse(z.object({ name: zText(2, 80), mobile: zMobile }), req.body);
-  const loginId = `WALKIN-${b.mobile}`;
-  const existing = await db.get<{ id: number; kind: string | null }>('SELECT u.id, st.kind FROM users u LEFT JOIN students st ON st.user_id = u.id WHERE u.login_id = ?', [loginId]);
-  if (existing && existing.kind === 'WALKIN') return res.json(await counterCard(existing.id));
-  if (existing) throw new HttpError(409, 'This mobile number is tied to another account. Search for it in Students.');
-  const id = await db.tx(async () => {
-    const hostel = await db.get<{ id: number }>("SELECT id FROM hostels WHERE lower(name) = 'walk-in customers'");
-    const hostelId = hostel?.id ?? await insertId(`INSERT INTO hostels (workspace_id, name, active) VALUES (${workspaceId()}, ?, 0)`, ['Walk-in customers']);
-    // No usable password: walk-ins are served at the counter and never sign in.
-    const unusable = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
-    const userId = await insertId(`INSERT INTO users (workspace_id, role, login_id, name, mobile, password_hash, created_at) VALUES (${workspaceId()}, 'STUDENT',?,?,?,?,?)`, [loginId, b.name, b.mobile, unusable, nowIso()]);
-    await db.run(`INSERT INTO students (workspace_id, user_id, id_card_no, hostel_id, room_no, status, kind, reviewed_by, reviewed_at) VALUES (${workspaceId()}, ?,?,?,?,'ACTIVE','WALKIN',?,?)`,
-      [userId, loginId, hostelId, '-', actor(req).id, nowIso()]);
-    await logActivity(actor(req).id, 'WALKIN_ADDED', 'student', loginId, b.name);
-    return userId;
-  });
-  res.status(201).json(await counterCard(id));
-}));
-
 /* ------------------------------------------------------------------ orders */
 
 router.post('/ops/quote', handle(async (req, res) => res.json(await quote(parse(orderInput, req.body)))));
 
 router.post('/ops/orders', handle(async (req, res) => {
+  if (currentWorkspace().kind==='RETAIL') throw new HttpError(426,'Use the customer invoice screen on the website or update your app.');
   const input = parse(orderInput, req.body);
   const requestId = parse(z.string().min(8).max(64).optional(), req.body.requestId);
   const created = await createOrder(actor(req).id, input, requestId);
@@ -280,6 +255,7 @@ router.post('/ops/orders', handle(async (req, res) => {
 }));
 
 const orderFilters = z.object({
+  customerType:z.enum(['STUDENT','NON_STUDENT']).optional(), customerId:zId.optional(),
   status: z.string().optional(), q: z.string().optional(), from: z.string().optional(), to: z.string().optional(),
   hostel: z.string().optional(), payment: z.string().optional(), limit: z.coerce.number().int().optional(), offset: z.coerce.number().int().min(0).optional(),
 });
@@ -324,7 +300,7 @@ const zHandover = z.object({
   payRef: z.string().trim().max(60).default(''),
 });
 const zKind = z.enum(['DROPOFF', 'PICKUP']);
-const isWalkIn = async (studentId: number) => (await db.get<{ kind: string }>('SELECT kind FROM students WHERE user_id = ?', [studentId]))?.kind === 'WALKIN';
+const isWalkIn = async (studentId: number) => (await db.get<{account_type:string}>('SELECT account_type FROM users WHERE id=?',[studentId]))?.account_type==='GUEST';
 
 /**
  * Hand over without a code: walk-in customers (no app; staff confirm at the counter), the admin with a
@@ -344,7 +320,7 @@ router.post('/ops/orders/:id/deliver', handle(async (req, res) => {
       if (me.role !== 'ADMIN') throw new HttpError(403, 'Only the admin can hand over without the student’s code.');
       if (b.override.length < 5) throw new HttpError(422, 'Write why the student could not confirm (at least a few words).');
       proof = { method: 'OVERRIDE', reason: b.override };
-    } else if (s.sign_pickup && await isWalkIn(o.student_id)) proof = { method: 'COUNTER' };
+    } else if (await isWalkIn(o.student_id)) proof = { method: 'COUNTER' };
     if (s.sign_pickup && !proof) throw new HttpError(409, 'Ask the student for the code on their phone before you hand the clothes over.', { code: 'SIGN_NEEDED' });
     if (b.payMethod && o.payment_status === 'DUE') await recordPayment(me.id, id, b.payMethod, b.payRef);
     await deliverOrder(me.id, id, b.returnedCount, b.note, proof, origin(req));

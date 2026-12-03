@@ -253,7 +253,7 @@ router.delete('/admin/announcements/:id', handle(async (req, res) => {
 const range = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a start date'),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick an end date'),
-  status: z.string().optional(), hostel: z.string().optional(), payment: z.string().optional(),
+  status: z.string().optional(), hostel: z.string().optional(), payment: z.string().optional(), customerType:z.enum(['STUDENT','NON_STUDENT']).optional(),
 }).refine(r => r.from <= r.to, 'Start date must be before end date');
 
 router.get('/admin/report', handle(async (req, res) => {
@@ -277,10 +277,10 @@ router.get('/admin/report', handle(async (req, res) => {
       FROM orders WHERE ${w} AND status != 'CANCELLED' GROUP BY COALESCE(service_name, 'Wash & fold') ORDER BY orders DESC`, p),
     byHostel: db.all(`SELECT hostel_name AS name, COUNT(*) AS orders, ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1) AS kg, SUM(clothes_count) AS clothes FROM orders WHERE ${w} AND status != 'CANCELLED' GROUP BY hostel_name ORDER BY orders DESC`, p),
     byStaff: db.all(`SELECT u.name, SUM(CASE WHEN o.received_by = u.id THEN 1 ELSE 0 END) AS received, SUM(CASE WHEN o.delivered_by = u.id THEN 1 ELSE 0 END) AS delivered
-      FROM users u JOIN orders o ON (o.received_by = u.id OR o.delivered_by = u.id)
+      FROM actor_names u JOIN orders o ON (o.received_by = u.id OR o.delivered_by = u.id)
       WHERE o.${w} GROUP BY u.id, u.name ORDER BY received DESC`, p),
-    topStudents: db.all(`SELECT u.name, st.id_card_no, COUNT(*) AS orders, ROUND(CAST(SUM(o.weight_kg) AS NUMERIC), 1) AS kg FROM orders o JOIN users u ON u.id = o.student_id JOIN students st ON st.user_id = o.student_id
-      WHERE o.${w} AND o.status != 'CANCELLED' GROUP BY u.id, u.name, st.id_card_no ORDER BY kg DESC LIMIT 10`, p),
+    topStudents: db.all(`SELECT u.name, CASE WHEN o.customer_type='STUDENT' THEN st.id_card_no END AS id_card_no, COUNT(*) AS orders, ROUND(CAST(SUM(o.weight_kg) AS NUMERIC), 1) AS kg FROM orders o JOIN users u ON u.id = o.student_id LEFT JOIN students st ON st.user_id = o.student_id
+      WHERE o.${w} AND o.status != 'CANCELLED' GROUP BY u.id, u.name, st.id_card_no, o.customer_type ORDER BY kg DESC LIMIT 10`, p),
   }));
 }));
 
@@ -294,14 +294,14 @@ const ackText = (ack: unknown, at: unknown) => {
 /** Excel export that mirrors the old paper register, one row per order. */
 router.get('/admin/export', handle(async (req, res) => {
   const r = parse(range, req.query);
-  const { rows } = await listOrders({ from: r.from, to: r.to, status: r.status || undefined, hostel: r.hostel || undefined, payment: r.payment || undefined, limit: 5000 });
+  const { rows } = await listOrders({ from: r.from, to: r.to, status: r.status || undefined, hostel: r.hostel || undefined, payment: r.payment || undefined, customerType:r.customerType, limit: 5000 });
   if (!rows.length) throw new HttpError(404, 'No orders match these filters.');
   const t = (v: unknown) => (v ? new Date(String(v)).toLocaleString('en-IN', { timeZone: currentWorkspace().timezone, dateStyle: 'medium', timeStyle: 'short' }) : '');
   const sheet = (rows as Record<string, unknown>[]).reverse().map(o => ({
     'Order No': o.order_no,
     'Card No': o.tag_no ?? '',
     'Date In': t(o.received_at),
-    'ID Card No': o.id_card_no,
+    'ID Card No': o.id_card_no ?? '',
     'Name': o.student_name,
     'Mobile': o.mobile ?? '',
     'Hostel': o.hostel_name,
@@ -319,13 +319,28 @@ router.get('/admin/export', handle(async (req, res) => {
     'Student Confirmed Drop-off': ackText(o.dropoff_ack, o.dropoff_ack_at),
     'Student Confirmed Collection': ackText(o.pickup_ack, o.pickup_ack_at),
     'Extra kg': o.extra_kg,
+    'Customer type': o.customer_type==='NON_STUDENT'?'Non-student':'Student',
+    'Payment mode at intake': o.intake_mode ?? '',
+    'Subtotal (₹)': o.subtotal ?? '', 'Express fee (₹)':o.express_fee ?? '', 'GST rate (%)':o.gst_rate ?? '', 'GST (₹)':o.gst_amount ?? '',
     'Amount (₹)': o.amount,
     'Payment': o.payment_status,
     'Paid Via': o.paid_method ?? '',
     'Note': [o.note, o.cancel_reason].filter(Boolean).join(' · '),
   }));
   const header = Object.keys(sheet[0]);
-  const buf = await writeXlsx([{ name: 'Register', header, rows: sheet.map(o => header.map(k => (o as Record<string, unknown>)[k])) }]);
+  const orderIds = (rows as {id:number}[]).map(order => order.id);
+  const lineItems = await db.all<Row>(`SELECT o.order_no, i.line_no, i.service_name, i.garment, i.unit, i.rate, i.weight_kg,
+    i.clothes_count, i.within_kg, i.extra_kg, i.amount FROM invoice_items i JOIN orders o ON o.id=i.order_id
+    WHERE i.order_id IN (${orderIds.map(() => '?').join(',')}) ORDER BY o.id,i.line_no`,orderIds);
+  const sheets: Parameters<typeof writeXlsx>[0] = [
+    { name: 'Register', header, rows: sheet.map(o => header.map(k => (o as Record<string, unknown>)[k])) },
+  ];
+  if(lineItems.length) sheets.push({
+    name:'Invoice items',
+    header:['Order No','Line','Service','Garment','Unit','Unit rate (₹)','Weight (kg)','Clothes','Within allowance (kg)','Extra kg','Line amount (₹)'],
+    rows:lineItems.map(i=>[i.order_no,i.line_no,i.service_name,i.garment,i.unit,i.rate,i.weight_kg,i.clothes_count,i.within_kg,i.extra_kg,i.amount]),
+  });
+  const buf = await writeXlsx(sheets);
   await logActivity(actor(req).id, 'EXPORTED', 'report', null, `${r.from} → ${r.to} · ${rows.length} orders`);
   res.setHeader('Content-Type', XLSX_TYPE);
   res.setHeader('Content-Disposition', `attachment; filename="everjoy-register-${r.from}-to-${r.to}.xlsx"`);
@@ -395,8 +410,8 @@ router.get('/admin/services', handle(async (_req, res) => res.json({ rows: await
 router.post('/admin/services', handle(async (req, res) => {
   const b = parse(serviceSchema, req.body);
   if (await db.get('SELECT 1 AS ok FROM services WHERE lower(name) = lower(?)', [b.name])) throw new HttpError(409, 'A service with this name already exists.');
-  const id = await insertId(`INSERT INTO services (workspace_id, name, unit, rate, hosteler_rate, uses_allowance, active, sort, created_at) VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?)`,
-    [b.name, b.unit, b.rate, b.hosteler_rate, b.uses_allowance ? 1 : 0, b.active ? 1 : 0, b.sort, nowIso()]);
+  const id = await insertId(`INSERT INTO services (workspace_id, name, unit, rate, hosteler_rate, uses_allowance, active, sort, garment_rates, created_at) VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?)`,
+    [b.name, b.unit, b.rate, b.hosteler_rate, b.uses_allowance ? 1 : 0, b.active ? 1 : 0, b.sort, JSON.stringify(b.garment_rates), nowIso()]);
   await logActivity(actor(req).id, 'SERVICE_ADDED', 'service', id, `${b.name}: ₹${b.rate}/${b.unit === 'KG' ? 'kg' : 'piece'}, hostelers ₹${b.hosteler_rate}`);
   res.status(201).json({ id });
 }));
@@ -404,11 +419,11 @@ router.patch('/admin/services/:id', handle(async (req, res) => {
   const id = parse(zId, req.params.id);
   const before = await db.get<Row>('SELECT * FROM services WHERE id = ?', [id]);
   if (!before) throw new HttpError(404, 'Service not found.');
-  const b = parse(serviceSchema, { ...before, uses_allowance: !!before.uses_allowance, active: !!before.active, ...(req.body as object) });
+  const b = parse(serviceSchema, { ...before, garment_rates: JSON.parse(String(before.garment_rates)), uses_allowance: !!before.uses_allowance, active: !!before.active, ...(req.body as object) });
   if (await db.get('SELECT 1 AS ok FROM services WHERE lower(name) = lower(?) AND id != ?', [b.name, id])) throw new HttpError(409, 'A service with this name already exists.');
   if (!b.active && before.active && Number((await db.get<{ c: number }>('SELECT COUNT(*) AS c FROM services WHERE active = 1'))!.c) <= 1) throw new HttpError(400, 'Keep at least one service offered.');
-  await db.run(`UPDATE services SET name = ?, unit = ?, rate = ?, hosteler_rate = ?, uses_allowance = ?, active = ?, sort = ? WHERE workspace_id = ${workspaceId()} AND (id = ?)`,
-    [b.name, b.unit, b.rate, b.hosteler_rate, b.uses_allowance ? 1 : 0, b.active ? 1 : 0, b.sort, id]);
+  await db.run(`UPDATE services SET name = ?, unit = ?, rate = ?, hosteler_rate = ?, uses_allowance = ?, active = ?, sort = ?, garment_rates = ? WHERE workspace_id = ${workspaceId()} AND (id = ?)`,
+    [b.name, b.unit, b.rate, b.hosteler_rate, b.uses_allowance ? 1 : 0, b.active ? 1 : 0, b.sort, JSON.stringify(b.garment_rates), id]);
   await logActivity(actor(req).id, 'SERVICE_UPDATED', 'service', id,
     `${before.name} → ${b.name}: ₹${before.rate}→₹${b.rate}, hostelers ₹${before.hosteler_rate}→₹${b.hosteler_rate}${b.active ? '' : ', hidden'}`);
   res.json({ ok: true });
@@ -729,7 +744,7 @@ router.get('/admin/staff/:id/report', handle(async (req, res) => {
     db.get<Row>(`SELECT COALESCE(SUM(CASE WHEN paid_method = 'CASH' THEN amount END),0) AS cash, COALESCE(SUM(CASE WHEN paid_method = 'UPI' THEN amount END),0) AS upi,
         COUNT(*) AS payments FROM orders WHERE paid_by = ? AND payment_status = 'PAID' AND paid_at >= ? AND paid_at < ?`, [id, fromIso, toIso]),
     db.get<Row>(`SELECT COALESCE(SUM(CASE WHEN action = 'STUDENT_APPROVED' THEN 1 ELSE 0 END),0) AS approved, COALESCE(SUM(CASE WHEN action = 'STUDENT_REJECTED' THEN 1 ELSE 0 END),0) AS rejected,
-        COALESCE(SUM(CASE WHEN action = 'WALKIN_ADDED' THEN 1 ELSE 0 END),0) AS walkins, COALESCE(SUM(CASE WHEN action = 'PASSWORD_RESET' THEN 1 ELSE 0 END),0) AS resets
+        COALESCE(SUM(CASE WHEN action IN ('WALKIN_ADDED','CUSTOMER_CREATED') THEN 1 ELSE 0 END),0) AS walkins, COALESCE(SUM(CASE WHEN action = 'PASSWORD_RESET' THEN 1 ELSE 0 END),0) AS resets
       FROM activity WHERE actor_id = ? AND created_at >= ? AND created_at < ?`, [id, fromIso, toIso]),
     db.get<Row>(`SELECT COUNT(DISTINCT complaint_id) AS handled, COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END),0) AS resolved
       FROM complaint_updates WHERE by_user = ? AND at >= ? AND at < ?`, [id, fromIso, toIso]),

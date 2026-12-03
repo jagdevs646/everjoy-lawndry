@@ -44,20 +44,20 @@ const kgText = (n: number) => `${Math.round(Number(n) * 10) / 10} kg`;
 
 type OrderForSign = {
   id: number; order_no: string; student_id: number; status: string; clothes_count: number; weight_kg: number; service_name: string | null;
-  tag_no: string | null; dropoff_ack: string | null; pickup_ack: string | null; student_name: string; id_card_no: string;
+  tag_no: string | null; dropoff_ack: string | null; pickup_ack: string | null; student_name: string; id_card_no: string | null;
 };
 
 export async function orderForSign(id: number) {
   const o = await db.get<OrderForSign>(`SELECT o.id, o.order_no, o.student_id, o.status, o.clothes_count, o.weight_kg, o.service_name, o.tag_no,
-      o.dropoff_ack, o.pickup_ack, u.name AS student_name, st.id_card_no
-    FROM orders o JOIN users u ON u.id = o.student_id JOIN students st ON st.user_id = o.student_id WHERE o.id = ?`, [id]);
+      o.dropoff_ack, o.pickup_ack, u.name AS student_name, CASE WHEN o.customer_type='STUDENT' THEN st.id_card_no END AS id_card_no
+    FROM orders o JOIN users u ON u.id = o.student_id LEFT JOIN students st ON st.user_id = o.student_id WHERE o.id = ?`, [id]);
   if (!o) throw new HttpError(404, 'Order not found.');
   return o;
 }
 
 /** The sentence the student agrees to: shown before they sign, and stored with the signature. */
 export function statementFor(kind: SignKind, o: OrderForSign, at: string, returned?: number, note?: string) {
-  const who = `I, ${o.student_name} (ID ${o.id_card_no})`;
+  const who = `I, ${o.student_name}${o.id_card_no ? ` (ID ${o.id_card_no})` : ''}`;
   const card = o.tag_no ? `, basket card ${o.tag_no}` : '';
   if (kind === 'DROPOFF') {
     const w = Number(o.weight_kg) > 0 ? ` (${kgText(o.weight_kg)})` : '';
@@ -126,7 +126,7 @@ export async function recordSignoff(p: {
     : p.kind === 'DROPOFF' ? `drop-off counted as received by the admin without the student's code: ${reason}` : `handed over without the student's confirmation: ${reason}`;
   const what = p.kind === 'DROPOFF' ? 'drop-off' : 'collection';
   await db.run(`INSERT INTO order_events (workspace_id, order_id, type, note, by_user, at) VALUES (${workspaceId()}, ?,?,?,?,?)`, [
-    p.o.id, disputed ? `${p.kind}_DISPUTED` : `${p.kind}_SIGNED`, disputed ? `Student disputes the ${what}: ${reason}` : p.proof.method === 'OVERRIDE' ? `Admin: ${how}` : `Student ${how}`,
+    p.o.id, disputed ? `${p.kind}_DISPUTED` : `${p.kind}_SIGNED`, disputed ? `Student disputes the ${what}: ${reason}` : p.proof.method === 'OVERRIDE' ? `Admin: ${how}` : p.proof.method === 'COUNTER' ? 'Customer confirmed at the counter' : `${p.o.id_card_no ? 'Student' : 'Customer'} ${how}`,
     disputed ? p.o.student_id : p.staffId, p.at,
   ]);
   await logActivity(disputed ? p.o.student_id : p.staffId, disputed ? `${p.kind}_DISPUTED` : p.proof.method === 'OVERRIDE' ? `${p.kind}_OVERRIDE` : `${p.kind}_SIGNED`,
@@ -160,7 +160,7 @@ export async function disputeComplaint(o: OrderForSign, kind: SignKind, reason: 
 export async function signoffsFor(orderId: number, forStudent = false) {
   const rows = await db.all<Record<string, unknown>>(`SELECT s.id, s.kind, s.method, s.status, s.statement, s.signature, s.reason, s.created_at, s.superseded_at,
       s.returned_count, st.name AS staff_name${forStudent ? '' : ', s.proof_hash, s.ip, s.user_agent'}
-    FROM order_signoffs s LEFT JOIN users st ON st.id = s.staff_id WHERE s.order_id = ? ORDER BY s.id DESC`, [orderId]);
+    FROM order_signoffs s LEFT JOIN actor_names st ON st.id = s.staff_id WHERE s.order_id = ? ORDER BY s.id DESC`, [orderId]);
   return rows;
 }
 

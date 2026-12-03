@@ -51,7 +51,7 @@ export async function migrateWorkspaces() {
       await db.run("INSERT INTO workspace_settings (workspace_id,key,value,updated_at) VALUES (2,'order_no_format',?,?)",
         [JSON.stringify({prefix:'RETAIL-',suffix:'',pad:0,start:1001,reset:'NEVER'}), new Date().toISOString()]);
       for (const table of workspaceTables) {
-        if (['customers','workspace_settings','workspace_counters'].includes(table)) continue;
+        if (['invoice_items','customers','workspace_settings','workspace_counters'].includes(table)) continue;
         await db.run(`ALTER TABLE ${table} ADD COLUMN workspace_id INTEGER ${table === 'activity' ? '' : 'NOT NULL'} DEFAULT 1`);
         await db.run(`CREATE INDEX idx_scope_${table} ON ${table}(workspace_id)`);
       }

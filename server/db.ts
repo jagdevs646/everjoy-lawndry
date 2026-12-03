@@ -1,4 +1,5 @@
 import { scopeReads, workspaceId } from './workspace-context.js';
+import { migrateInvoices } from './invoice-migration.js';
 import { migrateWorkspaces } from './workspace-migration.js';
 /**
  * Database layer with two interchangeable engines:
@@ -276,11 +277,12 @@ class Db {
 export const db = new Db();
 
 /** Every table, in an order that respects foreign keys (used for JSON backups). */
-export const TABLES = ['users', 'hostels', 'students', 'settings', 'services', 'counters', 'orders', 'order_events', 'order_signoffs', 'notifications', 'announcements', 'complaints', 'complaint_updates', 'files', 'activity', 'workspaces', 'staff_workspaces', 'customers', 'workspace_settings', 'workspace_counters'] as const;
+export const TABLES = ['users', 'hostels', 'students', 'settings', 'services', 'counters', 'orders', 'order_events', 'order_signoffs', 'notifications', 'announcements', 'complaints', 'complaint_updates', 'files', 'activity', 'workspaces', 'staff_workspaces', 'customers', 'workspace_settings', 'workspace_counters', 'invoice_items'] as const;
 
 export async function migrate() {
   await migrateLegacySchema();
   await migrateWorkspaces();
+  await migrateInvoices();
 }
 
 export async function migrateLegacySchema() {

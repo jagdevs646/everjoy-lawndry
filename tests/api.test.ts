@@ -43,6 +43,9 @@ const put = (a: Agent, url: string, body: object) => a.put(url).set('x-ej', '1')
 
 let admin: Agent;
 let staff: Agent;
+let retailOperator: Agent;
+let washServiceId:number;
+const retailPost = (path:string, body:object) => retailOperator.post('/api/'+path).set('x-ej','1').set('x-ej-workspace','2').send(body);
 let hostelId: number;
 let seq = 100;
 
@@ -77,6 +80,10 @@ beforeAll(async () => {
   hostelId = h.body.id;
   expect((await post(admin, '/api/admin/staff', { name: 'Counter One', loginId: 'counter1', password: 'counter-pass', role: 'STAFF' })).status).toBe(201);
   staff = await firstSignIn('COUNTER1', 'counter-pass', 'counter-pass-2');
+  const addedRetail=await post(admin,'/api/admin/staff',{name:'Retail operator', loginId:'RETAILOP',password:'retail-temporary',workspaces:[2]});
+  expect(addedRetail.status).toBe(201);
+  retailOperator=await firstSignIn('RETAILOP','retail-temporary','retail-password-1');
+  washServiceId=(await retailOperator.get('/api/services').set('x-ej-workspace','2')).body.rows.find((x:{name:string})=>x.name==='Wash & fold').id;
   // The student's code confirmation has its own tests below; the rest of the suite hands over directly.
   expect((await put(admin, '/api/admin/settings', { sign_dropoff: false, sign_pickup: false })).status).toBe(200);
 });
@@ -479,13 +486,15 @@ describe('services, plans and walk-ins', () => {
   });
 
   it('staff can serve an unregistered walk-in, who pays normal prices', async () => {
-    const w = await post(staff, '/api/ops/walk-in', { name: 'Guest Person', mobile: '9123456780' });
+    const profile = {name:'Guest Person', mobile:'9123456780', address:'15 Market Road'};
+    const w = await retailPost('ops/customers',profile);
     expect(w.status, w.body.error).toBe(201);
-    expect(w.body.kind).toBe('WALKIN');
-    const again = await post(staff, '/api/ops/walk-in', { name: 'Guest Person', mobile: '+91 91234 56780' });
+    expect(w.body.account_type).toBe('GUEST');
+    const again=await retailPost('ops/customers',{...profile,mobile:'+91 91234 56780'});
     expect(again.status).toBe(200);
-    expect(again.body.id).toBe(w.body.id);
-    const o = await order(w.body.id, 2, 5);
+    expect(again.body.user_id).toBe(w.body.user_id);
+    const o=await retailPost('ops/retail/orders',{...profile, serviceId:washServiceId, weightKg:2, clothesCount:5,paymentMode:'CASH'});
+    expect(o.status,o.body.error).toBe(201);
     expect(o.body.amount).toBe(60);
     expect((await request(app).post('/api/auth/login').set('x-ej', '1').send({ loginId: 'WALKIN-9123456780', password: 'anything' })).status).toBe(401);
   });
@@ -1247,11 +1256,12 @@ describe('two-sided register: the student confirms with the code on their phone'
   });
 
   it('walk-ins hand over at the counter; only the admin can skip the code, with a reason; settings can turn it off', async () => {
-    const w = await post(staff, '/api/ops/walk-in', { name: 'Visitor Code', mobile: '9811177002' });
-    const wo = await order(w.body.id, 2, 3);
-    expect(wo.body.confirm_requests).toEqual([]);   // no app, no drop-off code
-    expect((await post(staff, `/api/ops/orders/${wo.body.id}/confirm-request`, { kind: 'PICKUP', returnedCount: 3 })).status).toBe(409);
-    const handed = await post(staff, `/api/ops/orders/${wo.body.id}/deliver`, { returnedCount: 3, payMethod: 'CASH' });
+    const wo=await retailPost('ops/retail/orders',{name:'Visitor Code',mobile:'9811177002',address:'26 Market Road',
+      serviceId:washServiceId,weightKg:2,clothesCount:3,paymentMode:'CASH',paidNow:false});
+    expect(wo.status,wo.body.error).toBe(201);
+    expect(wo.body.confirm_requests).toEqual([]);
+    expect((await retailPost('ops/orders/'+wo.body.id+'/confirm-request',{kind:'PICKUP',returnedCount:3})).status).toBe(409);
+    const handed=await retailPost('ops/orders/'+wo.body.id+'/deliver',{returnedCount:3,payMethod:'CASH'});
     expect(handed.status, handed.body.error).toBe(200);
     expect(handed.body.pickup_ack).toBe('COUNTER');
 
@@ -1435,4 +1445,55 @@ it('returns at most ten recent orders per staff report page with payment receive
     expect(r.body.order_page.rows).toEqual(rows.slice(page*10,page*10+10));
     expect(r.body.order_page.more).toBe(rows.length>(page+1)*10);
   }
+});
+
+describe('retail invoices',()=>{
+  it('bills a mixed basket using garment prices and a single GST and express charge, snapshots its items and saves a guest without login',async()=>{
+    const {db}=await import('../server/db.js');
+    const {verifySignoff}=await import('../server/signoff.js');
+    const services=(await retailOperator.get('/api/services').set('x-ej-workspace','2')).body.rows;
+    const dry=services.find((s:{name:string})=>s.name==='Dry cleaning');
+    await admin.patch('/api/admin/services/'+dry.id).set('x-ej','1').set('x-ej-workspace','2').send({garment_rates:[{name:'Coat',rate:150},{name:'Jacket',rate:100}]}).expect(200);
+    await admin.put('/api/admin/settings').set('x-ej','1').set('x-ej-workspace','2').send({gst_rate:5,express_enabled:true,express_fee:20}).expect(200);
+    const profile={name:'Customer Invoice',mobile:'9111100200',address:'12 Station Road'};
+    const body={...profile,items:[{serviceId:washServiceId,weightKg:2,clothesCount:4},{serviceId:dry.id,garment:'Coat',clothesCount:2}],
+      express:true,paymentMode:'UPI',requestId:'checkout-retry-invoice'};
+    const preview=await retailPost('ops/retail/quote',body);
+    expect(preview.status,preview.body.error).toBe(200);
+    expect(preview.body).toMatchObject({subtotal:360,express_fee:20,gst_amount:19,amount:399,clothes_count:6,weight_kg:2});
+    expect(await db.get('SELECT user_id FROM customers WHERE mobile=?',[profile.mobile])).toBeUndefined();
+    const bad=await retailPost('ops/retail/orders',{...body,items:[{serviceId:dry.id,garment:'Unknown',clothesCount:1}]});
+    expect(bad.status).toBe(422);
+    expect(await db.get('SELECT user_id FROM customers WHERE mobile=?',[profile.mobile])).toBeUndefined();
+    const [one,two]=await Promise.all([retailPost('ops/retail/orders',body),retailPost('ops/retail/orders',body)]);
+    expect([one.status,two.status].sort()).toEqual([200,201]);
+    expect(one.body.id).toBe(two.body.id);
+    expect(one.body).toMatchObject({intake_mode:'UPI',paid_method:'UPI',payment_status:'PAID',dropoff_ack:'COUNTER',customer_type:'NON_STUDENT',id_card_no:null,gst_amount:19,amount:399});
+    expect(one.body.items).toHaveLength(2);
+    const correction=await retailOperator.patch('/api/ops/orders/'+one.body.id).set('x-ej','1').set('x-ej-workspace','2')
+      .send({weightKg:1,clothesCount:5,reason:'Entered wrong count'}).expect(409);
+    expect(correction.body.error).toContain('itemised invoice');
+    const customerId=one.body.student_id;
+    expect(await db.get('SELECT login_id,active FROM users WHERE id=?',[customerId])).toEqual({login_id:null,active:0});
+    expect(await db.get('SELECT user_id FROM students WHERE user_id=?',[customerId])).toBeUndefined();
+    const proof=await db.get<{id:number}>("SELECT id FROM order_signoffs WHERE order_id=? AND kind='DROPOFF'",[one.body.id]);
+    expect(await verifySignoff(proof!.id)).toBe(true);
+    await admin.patch('/api/admin/services/'+dry.id).set('x-ej','1').set('x-ej-workspace','2').send({garment_rates:[{name:'Coat',rate:200}]}).expect(200);
+    const detail=await retailOperator.get('/api/ops/orders/'+one.body.id).set('x-ej-workspace','2').expect(200);
+    expect(detail.body.items[1]).toMatchObject({garment:'Coat',rate:150,amount:300,weight_kg:0});
+    const history=await retailOperator.get('/api/ops/orders?customerId='+customerId+'&customerType=NON_STUDENT&q=9111100200').set('x-ej-workspace','2').expect(200);
+    expect(history.body.total).toBe(1);
+    const backup=await admin.get('/api/admin/backup').set('x-ej-workspace','2').expect(200);
+    expect(backup.body.tables.invoice_items.filter((row:{order_id:number})=>row.order_id===one.body.id)).toHaveLength(2);
+    const excel=await admin.get('/api/admin/export?from=2020-01-01&to=2099-12-31&customerType=NON_STUDENT').set('x-ej-workspace','2').buffer(true).parse((r,cb)=>{const chunks:Buffer[]=[];r.on('data',(chunk:Buffer)=>chunks.push(chunk));r.on('end',()=>cb(null,Buffer.concat(chunks)));}).expect(200);
+    const workbook=new ExcelJS.Workbook();
+    await workbook.xlsx.load(excel.body);
+    const invoice=workbook.getWorksheet('Invoice items')!;
+    const lines=invoice.getRows(2,invoice.rowCount - 1)!.filter(row=>row.getCell(1).value===one.body.order_no);
+    expect(lines).toHaveLength(2);
+    expect(lines[1].getCell(4).value).toBe('Coat');
+    expect(lines[1].getCell(6).value).toBe(150);
+    await staff.get('/api/ops/customers/'+customerId).expect(403);
+    await staff.get('/api/ops/orders/'+one.body.id).expect(404);
+  });
 });

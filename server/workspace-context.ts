@@ -23,7 +23,7 @@ export const outsideWorkspace = <T>(fn: () => T) => context.run(null, fn);
 export const workspaceTables = [
   'users', 'students', 'customers', 'hostels', 'services', 'orders', 'order_events', 'order_signoffs',
   'confirm_requests', 'handover_requests', 'complaints', 'complaint_updates', 'notifications', 'announcements',
-  'files', 'activity', 'login_challenges', 'workspace_settings', 'workspace_counters',
+  'files', 'activity', 'login_challenges', 'invoice_items', 'workspace_settings', 'workspace_counters',
 ] as const;
 const scopedTables = new Set<string>(workspaceTables);
 
