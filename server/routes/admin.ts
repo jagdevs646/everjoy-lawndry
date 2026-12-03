@@ -16,7 +16,7 @@ import { AuthedRequest, requireRole } from '../auth.js';
 import { getSettings, listServices, peekOrderNo, saveSettings, serviceSchema } from '../rules.js';
 import { photoUpload, savePhoto } from '../files.js';
 import { readUpload, writeXlsx, XLSX_TYPE } from '../sheets.js';
-import { mailConfigured } from '../mail.js';
+import { mailConfigured, mailUsable, sendMail } from '../mail.js';
 import { checkStudentEmail } from '../otp.js';
 import { announcementsFor, listOrders, orderQueueTotal } from '../queries.js';
 import { addDays, dayKey, handle, HttpError, likeContains, localDateTimeIso, nowIso, parse, weekStart, zDate, zId, zText } from '../util.js';
@@ -514,7 +514,7 @@ async function addOfficeStudent(r: OfficeStudent, hostelId: number, actorId: num
   await db.run(`INSERT INTO students (workspace_id, user_id, id_card_no, hostel_id, room_no, status, kind, valid_from, valid_until, claimable, claim_hash, claim_expires_at, email, reviewed_by, reviewed_at)
     VALUES (${workspaceId()}, ?,?,?,?,'ACTIVE','HOSTELER',?,?,1,?,?,?,?,?)`,
     [userId, r.idCardNo, hostelId, r.roomNo, r.validFrom || null, r.validUntil || null, claimHash(code), expires, r.email || null, actorId, nowIso()]);
-  return { idCardNo: r.idCardNo, name: r.name, code, expires };
+  return { idCardNo: r.idCardNo, name: r.name, code, expires, hasEmail: Boolean(r.email) };
 }
 
 router.post(['/admin/students','/ops/enrol-student'], requireRole('ADMIN','STAFF'), handle(async (req, res) => {
@@ -534,6 +534,70 @@ router.post(['/admin/students','/ops/enrol-student'], requireRole('ADMIN','STAFF
     return entry;
   });
   res.status(201).json({ codes: [entry] });
+}));
+
+router.post('/admin/students/claim-invite', handle(async (req, res) => {
+  const place = currentWorkspace();
+  if (place.kind !== 'CAMPUS' || place.status !== 'ACTIVE') throw new HttpError(409, 'Choose an active campus to send invitations.');
+  if (!mailUsable()) throw new HttpError(503, 'Email sending is unavailable. Configure the verified sender in Render.');
+  const input = parse(z.object({ idCardNo: zIdCard, code: z.string().regex(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/) }), req.body);
+  const hash = claimHash(input.code);
+  const attempt = nowIso();
+  const reservation = await db.tx(async () => {
+    const student = await db.get<{ user_id: number }>('SELECT user_id FROM students WHERE id_card_no=?', [input.idCardNo]);
+    if (!student) throw new HttpError(404, 'Student not found in this campus.');
+    await db.lockRow('users', student.user_id);
+    const row = await db.get<{
+      name: string; email: string | null; claim_hash: string | null; claim_expires_at: string;
+      claim_invite_key: string | null; claim_invite_attempt_at: string | null; claim_invite_sent_at: string | null;
+    }>(`SELECT u.name,s.email,s.claim_hash,s.claim_expires_at,s.claim_invite_key,s.claim_invite_attempt_at,s.claim_invite_sent_at
+      FROM students s JOIN users u ON u.id=s.user_id
+      WHERE s.user_id=? AND u.active=1 AND s.status='ACTIVE' AND s.claimable=1 AND s.left_at IS NULL`, [student.user_id]);
+    if (!row || row.claim_hash !== hash || !row.claim_expires_at || row.claim_expires_at <= attempt) {
+      throw new HttpError(409, 'This claim code has expired, changed or already been used.');
+    }
+    if (!row.email) return { state: 'NO_EMAIL' as const };
+    const key = crypto.createHash('sha256').update(hash + ':' + row.email.toLowerCase()).digest('hex');
+    if (row.claim_invite_key === key) {
+      if (row.claim_invite_sent_at) return { state: 'ALREADY_SENT' as const };
+      if (row.claim_invite_attempt_at && Date.parse(attempt) - Date.parse(row.claim_invite_attempt_at) < 120_000) {
+        throw new HttpError(409, 'An invitation send is in progress. Wait briefly before retrying.');
+      }
+    }
+    await db.run(`UPDATE students SET claim_invite_key=?,claim_invite_attempt_at=?,claim_invite_sent_at=NULL
+      WHERE workspace_id=? AND user_id=?`, [key, attempt, place.id, student.user_id]);
+    return { state: 'RESERVED' as const, studentId: student.user_id, key, email: row.email, name: row.name, expires: row.claim_expires_at };
+  });
+  if (reservation.state !== 'RESERVED') { res.json({ state: reservation.state }); return; }
+
+  const site = 'https://everjoy-lawndry.onrender.com';
+  const expires = new Intl.DateTimeFormat('en-IN', { timeZone: place.timezone, dateStyle: 'long', timeStyle: 'short' }).format(new Date(reservation.expires));
+  const text = [
+    `Hello ${reservation.name},`, '',
+    `The laundry office at ${place.name} has set up your Everjoy Lawndry account.`, '',
+    `Student ID: ${input.idCardNo}`, `Your one-time claim code: ${input.code}`, `Expires: ${expires} (${place.timezone})`, '',
+    `1. Open ${site}/#/claim in your browser. If you use the Everjoy app, open Create or claim an account, then Use a claim code. Older app versions show Have a claim code? on the sign-in screen.`,
+    `2. Choose ${place.name} if asked. Enter your student ID and claim code, then tap Register.`,
+    '3. Set and confirm a password, then complete any profile details the app asks for.',
+    '4. From then on, sign in to the website or app using your student ID and password.', '',
+    `Phone setup and Android app download: ${site}/download.html`, '',
+    'Keep your one-time code private. Contact your campus laundry counter for help.',
+    'Everjoy Lawndry',
+  ].join('\n');
+
+  try {
+    await sendMail({ to: reservation.email, subject: 'Activate your Everjoy Lawndry account', text });
+  } catch {
+    await db.run(`UPDATE students SET claim_invite_attempt_at=NULL
+      WHERE workspace_id=? AND user_id=? AND claim_invite_key=? AND claim_invite_attempt_at=?`,
+      [place.id, reservation.studentId, reservation.key, attempt]);
+    throw new HttpError(502, 'The email provider could not accept this invitation. Retry this address.');
+  }
+  await db.run(`UPDATE students SET claim_invite_sent_at=?,claim_invite_attempt_at=NULL
+    WHERE workspace_id=? AND user_id=? AND claim_invite_key=? AND claim_invite_attempt_at=?`,
+    [nowIso(), place.id, reservation.studentId, reservation.key, attempt]);
+  await logActivity(actor(req).id, 'STUDENT_INVITE_SENT', 'student', input.idCardNo);
+  res.json({ state: 'SENT' });
 }));
 
 router.post('/admin/students/reissue', handle(async (req, res) => {
@@ -688,7 +752,7 @@ router.post('/admin/import/:type', sheetUpload.single('file'), handle(async (req
       let created = 0, updated = 0;
       const newHostels: string[] = [];
       // One-time claim codes for students who haven't set their password yet (shown once, stored hashed, 30 days).
-      const codes: { idCardNo: string; name: string; code: string }[] = [];
+      const codes: Awaited<ReturnType<typeof addOfficeStudent>>[] = [];
       const hostelId = async (name: string) => {
         const h = await db.get<{ id: number }>('SELECT id FROM hostels WHERE lower(name) = lower(?)', [name]);
         if (h) return h.id;
