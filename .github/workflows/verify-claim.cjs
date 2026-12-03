@@ -39,8 +39,25 @@ async function run() {
     await page.locator('.st-home').waitFor();
     await page.reload();
     await page.locator('.st-home').waitFor();
+    const upiId = 'counter-test@upi';
+    const updated = await backend.put('admin/settings', { data: { upi_id: upiId, sign_dropoff: false } });
+    assert.equal(updated.status(), 200, await updated.text());
+    const lookup = await backend.get('ops/students/lookup', { params: { code: 'WEBVIEW101' } });
+    assert.equal(lookup.status(), 200, await lookup.text());
+    const { student } = await lookup.json();
+    const order = await backend.post('ops/orders', { data: {
+      studentId: student.id, weightKg: 1, clothesCount: 2, express: true
+    }});
+    assert.equal(order.status(), 201, await order.text());
+    assert.equal((await order.json()).payment_status, 'DUE');
+    await page.reload();
+    await page.getByRole('button', { name: 'Pay by UPI', exact: true }).click();
+    await page.locator('.upi-qr img').waitFor();
+    await page.getByText(upiId, { exact: false }).first().waitFor();
+    await page.getByRole('button', { name: 'Copy UPI ID', exact: true }).click();
+    await page.getByText('UPI ID copied', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
-    console.log('Android WebView completed the claim, saved the profile, opened home and restored the session on reload.');
+    console.log('Android WebView completed the claim, restored the session, and copied the recipient UPI ID from the student’s payment screen.');
   } finally {
     await backend.dispose();
     await device.close();
