@@ -1,3 +1,4 @@
+import { upiRecipientFromPng } from '../upi.js';
 import { currentWorkspace, outsideWorkspace, workspaceId, scopeFilter, inWorkspace } from '../workspace-context.js';
 import { assignStaff } from '../workspaces.js';
 import { managerMetrics, moneyReport, officePlaces, overviewVolumes, reportLines } from '../manager-metrics.js';
@@ -438,7 +439,8 @@ router.get('/upi-qr', handle(async (req, res) => {
 router.get('/payment-info', handle(async (req, res) => {
   if (!(req as AuthedRequest).user) throw new HttpError(401, 'Please sign in.');
   const s = await getSettings();
-  res.json({ upi_id: s.upi_id, upi_name: s.upi_name, has_upi_qr: !!s.upi_qr_file });
+  const recipient = s.upi_id || (s.upi_qr_file ? await upiRecipientFromPng(workspaceId(), s.upi_qr_file) : '');
+  res.json({ upi_id: recipient, upi_name: s.upi_name, has_upi_qr: !!s.upi_qr_file });
 }));
 router.post('/admin/upi-qr', photoUpload.single('qr'), handle(async (req, res) => {
   if (!req.file) throw new HttpError(400, 'Choose the UPI QR image.');
