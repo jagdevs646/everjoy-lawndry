@@ -44,11 +44,11 @@ const kgText = (n: number) => `${Math.round(Number(n) * 10) / 10} kg`;
 
 type OrderForSign = {
   id: number; order_no: string; student_id: number; status: string; clothes_count: number; weight_kg: number; service_name: string | null;
-  tag_no: string | null; dropoff_ack: string | null; pickup_ack: string | null; student_name: string; id_card_no: string | null;
+  tag_no: string | null; basket_cards?: string | null; dropoff_ack: string | null; pickup_ack: string | null; student_name: string; id_card_no: string | null;
 };
 
 export async function orderForSign(id: number) {
-  const o = await db.get<OrderForSign>(`SELECT o.id, o.order_no, o.student_id, o.status, o.clothes_count, o.weight_kg, o.service_name, o.tag_no,
+  const o = await db.get<OrderForSign>(`SELECT o.id, o.order_no, o.student_id, o.status, o.clothes_count, o.weight_kg, o.service_name, o.tag_no, o.basket_cards,
       o.dropoff_ack, o.pickup_ack, u.name AS student_name, CASE WHEN o.customer_type='STUDENT' THEN st.id_card_no END AS id_card_no
     FROM orders o JOIN users u ON u.id = o.student_id LEFT JOIN students st ON st.user_id = o.student_id WHERE o.id = ?`, [id]);
   if (!o) throw new HttpError(404, 'Order not found.');
@@ -58,7 +58,7 @@ export async function orderForSign(id: number) {
 /** The sentence the student agrees to: shown before they sign, and stored with the signature. */
 export function statementFor(kind: SignKind, o: OrderForSign, at: string, returned?: number, note?: string) {
   const who = `I, ${o.student_name}${o.id_card_no ? ` (ID ${o.id_card_no})` : ''}`;
-  const card = o.tag_no ? `, basket card ${o.tag_no}` : '';
+  const card = o.basket_cards ? `, basket cards ${o.basket_cards}` : o.tag_no ? `, basket card ${o.tag_no}` : '';
   if (kind === 'DROPOFF') {
     const w = Number(o.weight_kg) > 0 ? ` (${kgText(o.weight_kg)})` : '';
     return `${who}, gave ${o.clothes_count} clothes${w} for ${o.service_name || 'Wash & fold'} at the Everjoy laundry counter, order ${o.order_no}${card}, on ${time(at)}.`;
@@ -74,8 +74,8 @@ export function statementFor(kind: SignKind, o: OrderForSign, at: string, return
 export function shownVersion(parts: unknown[]) {
   return crypto.createHash('sha256').update(parts.map(p => String(p ?? '')).join('|')).digest('hex').slice(0, 16);
 }
-export const dropoffVersion = (o: Pick<OrderForSign, 'clothes_count' | 'weight_kg' | 'tag_no' | 'service_name' | 'order_no'>) =>
-  shownVersion(['D', o.order_no, o.clothes_count, Number(o.weight_kg), o.tag_no, o.service_name]);
+export const dropoffVersion = (o: Pick<OrderForSign, 'clothes_count' | 'weight_kg' | 'tag_no' | 'basket_cards' | 'service_name' | 'order_no'>) =>
+  shownVersion(['D', o.order_no, o.clothes_count, Number(o.weight_kg), o.basket_cards ?? o.tag_no, o.service_name]);
 export const handoverVersion = (o: Pick<OrderForSign, 'clothes_count' | 'order_no'>, h: { created_at: string; returned_count: number; note: string | null; pay_method: string | null }) =>
   shownVersion(['H', o.order_no, o.clothes_count, h.created_at, h.returned_count, h.note, h.pay_method]);
 

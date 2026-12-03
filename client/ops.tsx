@@ -60,7 +60,7 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
           {!!o.items?.length && <InvoiceSummary quote={{items:o.items, amount:o.amount, subtotal:o.subtotal ?? o.amount,
             express_fee:o.express_fee ?? 0, gst_rate:o.gst_rate ?? 0, gst_amount:o.gst_amount ?? 0}}/>}
           <dl className="facts">
-            <div><dt>Basket card</dt><dd className="big">{o.tag_no ? <span className="card-no">{o.tag_no}</span> : <span className="muted">None</span>}</dd></div>
+            <div><dt>{o.basket_cards ? 'Basket cards' : 'Basket card'}</dt><dd className="big">{o.tag_no ? <span className="card-no">{o.basket_cards || o.tag_no}</span> : <span className="muted">None</span>}</dd></div>
             <div><dt>Clothes</dt><dd className="big">{o.clothes_count}{o.returned_count != null ? <small> / {o.returned_count} returned</small> : null}</dd></div>
             <div><dt>Weight</dt><dd className="big">{kg(o.weight_kg)}</dd></div>
             <div><dt>Received</dt><dd>{when(o.received_at, 'short')}<small>{o.received_by_name}</small></dd></div>
@@ -90,7 +90,7 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
               <div className="minor-actions">
                 {o.payment_status === 'DUE' && (!payFirst || isAwaiting(o)) && <Button size="sm" icon="rupee" onClick={() => setMode('pay')}>Record payment</Button>}
                 {o.payment_status === 'DUE' && payFirst && !isAwaiting(o) && <Button size="sm" icon="check" onClick={() => setMode('handover')}>Hand over to {person}</Button>}
-                <Button size="sm" icon="tag" onClick={() => setMode('card')}>{o.tag_no ? 'Change card' : 'Add card'}</Button>
+                <Button size="sm" icon="tag" onClick={() => setMode('card')}>{o.basket_cards ? 'Change cards' : o.tag_no ? 'Change card' : 'Add card'}</Button>
                 {!o.items?.length && (isAdmin || o.status === 'RECEIVED') && <Button size="sm" icon="edit" onClick={() => setMode('fix')}>Correct weight or count</Button>}
                 {(isAdmin || o.status === 'RECEIVED') && <Button size="sm" tone="danger" icon="x" onClick={() => setMode('cancel')}>Cancel order</Button>}
                 {isAdmin && o.payment_status === 'DUE' && <Button size="sm" onClick={() => setMode('waive')}>Waive payment</Button>}
@@ -130,7 +130,7 @@ export function StudentLine({ o, photoSize = 44 }: { o: Pick<Order, 'student_nam
  * on their phone (staff type it in). Walk-in customers have no app: staff hand over directly. The admin
  * alone may hand over without the code, with a reason.
  */
-export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order; payFirst: boolean; onDone: (o: Order) => void; onCancel?: () => void; isAdmin?: boolean }) {
+export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order & Partial<InvoiceQuote>; payFirst: boolean; onDone: (o: Order) => void; onCancel?: () => void; isAdmin?: boolean }) {
   const rules = useSignRules();
   const [count, setCount] = useState(String(o.clothes_count));
   const [note, setNote] = useState('');
@@ -160,6 +160,13 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order;
   return (
     <form className="handover stack" onSubmit={go}>
       {o.status !== 'READY' && <p className="warn-line"><Icon name="alert" size={18} />This order is still marked “{o.status.toLowerCase()}”. Only hand over if the clothes are really done.</p>}
+      {o.basket_cards && o.items?.length && <section className="handover-baskets">
+        <h3>Gather all baskets for this order</h3>
+        <ul>{o.items.map((line, i) => <li key={i}>
+          <span>{line.service_name}{line.garment ? ` · ${line.garment}` : ''} <small>({plural(line.clothes_count, 'piece')})</small></span>
+          <b>{line.tag_no ? `Card ${line.tag_no}` : 'No card'}</b>
+        </li>)}</ul>
+      </section>}
       <div className="count-check">
         <span>Given at drop-off</span>
         <b>{o.clothes_count}</b>
@@ -200,22 +207,33 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order;
   );
 }
 
-function ChangeCard({ o, onDone, onCancel }: { o: Order; onDone: (o: Order) => void; onCancel: () => void }) {
+function ChangeCard({ o, onDone, onCancel }: { o: Order & Partial<InvoiceQuote>; onDone: (o: Order) => void; onCancel: () => void }) {
   const [tag, setTag] = useState(o.tag_no ?? '');
+  const perService = (o.items?.length ?? 0) > 1;
+  const [lineCards, setLineCards] = useState(() => {
+    const hasAssignments = o.items?.some(line => line.tag_no);
+    return o.items?.map(line => (hasAssignments ? line.tag_no : o.tag_no) ?? '') ?? [];
+  });
   const { busy, error, submit } = useFormAction();
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await submit(() => api<Order>(`/ops/orders/${o.id}/card`, { method: 'PATCH', body: { tagNo: tag } }), 'Card updated');
+    const r = await submit(() => api<Order>(`/ops/orders/${o.id}/card`, { method: 'PATCH', body: perService ? { lineCards } : { tagNo: tag } }), 'Basket cards updated');
     if (r) onDone(r);
   };
   return (
     <form className="stack" onSubmit={save}>
-      <div className="card-box">
+      {perService ? <div className="stack">
+        <p className="muted small">Use the same number for services packed together.</p>
+        {o.items!.map((line, i) => <Field key={i} label={`Basket card · ${line.service_name}${line.garment ? ` · ${line.garment}` : ''}`}>
+          <input value={lineCards[i]} onChange={e => setLineCards(rows => rows.map((value, index) => index === i ? e.target.value.toUpperCase() : value))}
+            placeholder="Card number" maxLength={60} autoComplete="off" spellCheck={false} />
+        </Field>)}
+      </div> : <div className="card-box">
         <span>Basket card no.</span>
         <CardInput value={tag} onChange={setTag} exceptOrderId={o.id} autoFocus />
-      </div>
+      </div>}
       {error && <ErrorNote error={error} />}
-      <Button tone="primary" block busy={busy}>Save card</Button>
+      <Button tone="primary" block busy={busy}>{perService ? 'Save basket cards' : 'Save card'}</Button>
       <Button tone="plain" block type="button" onClick={onCancel}>Back</Button>
     </form>
   );
@@ -672,4 +690,11 @@ export function CardInput({ value, onChange, exceptOrderId = 0, autoFocus, onSta
       </div>
     </div>
   );
+}
+
+export function DefaultBasketCard({ value, onChange, required }: { value: string; onChange: (card: string) => void; required?: boolean }) {
+  return <div className="invoice-default-card">
+    <div><b>Default basket card</b><small>{required ? 'Every service needs a card.' : 'Applies to services without a separate card.'}</small></div>
+    <CardInput value={value} onChange={onChange} />
+  </div>;
 }

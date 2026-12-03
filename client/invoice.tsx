@@ -1,23 +1,24 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import type { Service } from './api';
 import { rupees } from './lib';
-import { Button, Field, IconButton } from './ui';
+import { Button, Field, Icon, IconButton } from './ui';
 import './styles/invoice.css';
 
-export type InvoiceLine = { serviceId: number; weightKg: number; clothesCount: number; garment?: string };
+export type InvoiceLine = { serviceId: number; weightKg: number; clothesCount: number; garment?: string; tagNo?: string };
 export const blankLine = (serviceId = 0): InvoiceLine => ({ serviceId, weightKg: 0, clothesCount: 0 });
 export type InvoiceQuote = {
-  items: { service_name: string; garment?: string | null; unit: 'KG' | 'PIECE'; rate: number; weight_kg: number; clothes_count: number; amount: number }[];
+  items: { service_name: string; garment?: string | null; unit: 'KG' | 'PIECE'; rate: number; weight_kg: number; clothes_count: number; amount: number; tag_no?: string | null }[];
   subtotal: number; express_fee: number; gst_rate: number; gst_amount: number; amount: number;
 };
 
-export function InvoiceItems({ services, items, onChange }: { services: Service[]; items: InvoiceLine[]; onChange: (items: InvoiceLine[]) => void }) {
+export function InvoiceItems({ services, items, onChange, basket }: { services: Service[]; items: InvoiceLine[]; onChange: (items: InvoiceLine[]) => void; basket: ReactNode }) {
   const title = useId();
   const focusLine = useRef<number | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const edit = (index: number, line: InvoiceLine) => onChange(items.map((old, i) => i === index ? line : old));
   return <section className="invoice-items" aria-labelledby={title}>
-    <h2 id={title}>Services</h2>
+    <h2 id={title}>Services &amp; baskets</h2>
+    {basket}
     {items.map((line, index) => {
       const service = services.find(s => s.id === line.serviceId);
       const garments = service?.garment_rates ?? [];
@@ -25,7 +26,7 @@ export function InvoiceItems({ services, items, onChange }: { services: Service[
       return <fieldset key={index} className={`invoice-line${items.length > 1 ? ' removable' : ''}`}>
         <legend className="sr-only">Service {index + 1}</legend>
         <div className="invoice-line-service">
-          <Field label="Laundry service"><select required value={line.serviceId || ''} onChange={e => edit(index, blankLine(Number(e.target.value)))} ref={input => {
+          <Field label="Laundry service"><select required value={line.serviceId || ''} onChange={e => edit(index, { ...blankLine(Number(e.target.value)), tagNo: line.tagNo })} ref={input => {
             if (input && focusLine.current === index) { focusLine.current = null; input.focus(); }
           }}>
             <option value="" disabled>Choose a service</option>
@@ -44,6 +45,21 @@ export function InvoiceItems({ services, items, onChange }: { services: Service[
           onChange(items.filter((_, i) => i !== index));
           addButton.current?.focus();
         }} />}
+        {service && (items.length > 1 || line.tagNo !== undefined) && <div className="invoice-line-card">
+          {line.tagNo === undefined ? (
+            <button type="button" className="link-btn" onClick={() => edit(index, { ...line, tagNo: '' })}>
+              <Icon name="tag" size={16} />Use a separate card
+            </button>
+          ) : (
+            <>
+              <Field label="Basket card for this service">
+                <input value={line.tagNo} onChange={e => edit(index, { ...line, tagNo:e.target.value.toUpperCase() })}
+                  placeholder="Card number" maxLength={60} autoComplete="off" spellCheck={false} />
+              </Field>
+              <button type="button" className="link-btn" onClick={() => edit(index, { ...line, tagNo: undefined })}>Use default</button>
+            </>
+          )}
+        </div>}
       </fieldset>;
     })}
     <div className="invoice-items-actions">
@@ -60,7 +76,7 @@ export function InvoiceSummary({ quote }: { quote: InvoiceQuote | null }) {
     <h2>Invoice</h2>
     {!quote ? <p>Enter service quantities to see the bill.</p> : <>
       <ul>{quote.items.map((line, i) => <li key={i}><span>{line.service_name}{line.garment && ' · ' + line.garment}
-        <small>{line.unit === 'KG' ? line.weight_kg + ' kg' : line.clothes_count + ' pcs'} × {rupees(line.rate)}</small></span><b>{rupees(line.amount)}</b></li>)}</ul>
+        <small>{line.unit === 'KG' ? line.weight_kg + ' kg' : line.clothes_count + ' pcs'} × {rupees(line.rate)}{line.tag_no ? ` · Card ${line.tag_no}` : ''}</small></span><b>{rupees(line.amount)}</b></li>)}</ul>
       <dl><div><dt>Service subtotal</dt><dd>{rupees(quote.items.reduce((sum, line) => sum + Number(line.amount), 0))}</dd></div>
         {!!quote.express_fee && <div><dt>Express</dt><dd>{rupees(quote.express_fee)}</dd></div>}
         <div><dt>GST ({quote.gst_rate}%)</dt><dd>{rupees(quote.gst_amount)}</dd></div>

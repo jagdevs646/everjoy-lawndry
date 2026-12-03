@@ -461,7 +461,7 @@ function Register({ open, retail, version, place }: { open: Openers; retail:bool
                 {list.data.rows.map(o => (
                   <tr key={o.id} onClick={() => open.order(o.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && open.order(o.id)}>
                     <td className="ord">{o.order_no}</td>
-                    <td>{o.tag_no ? <span className="card-no">{o.tag_no}</span> : <span className="muted">–</span>}</td>
+                    <td>{o.tag_no ? <span className="card-no">{o.basket_cards || o.tag_no}</span> : <span className="muted">–</span>}</td>
                     <td>{when(o.expected_at)}</td>
                     <td><b>{o.student_name}</b><small>{retail?o.mobile:o.id_card_no}</small></td>
                     {!retail && <td>{o.room_no}<small>{o.hostel_name}</small></td>}

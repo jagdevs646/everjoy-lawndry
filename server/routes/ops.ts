@@ -2,6 +2,7 @@ import { currentWorkspace, workspaceId } from '../workspace-context.js';
 import { issueCustomerClaim } from '../customer-accounts.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
+import { invoiceCards } from '../invoices.js';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db, insertId, logActivity, notify } from '../db.js';
@@ -108,7 +109,7 @@ router.get('/ops/students/lookup', handle(async (req, res) => {
 }));
 
 async function counterCard(id: number) {
-  const open = await db.all(`SELECT id, order_no, status, clothes_count, weight_kg, amount, payment_status, received_at, expected_at, service_name, tag_no FROM orders WHERE student_id = ? AND status IN ('RECEIVED','WASHING','READY') ORDER BY id`, [id]);
+  const open = await db.all(`SELECT id, order_no, status, clothes_count, weight_kg, amount, payment_status, received_at, expected_at, service_name, tag_no, basket_cards FROM orders WHERE student_id = ? AND status IN ('RECEIVED','WASHING','READY') ORDER BY id`, [id]);
   const profile = await studentProfile(id);
   const usage = await monthUsage(id);
   const until = profile.active && profile.status === 'ACTIVE' ? await studentCooldownUntil(id, await getSettings()) : null;
@@ -282,7 +283,7 @@ router.get('/ops/orders/:id', handle(async (req, res) => res.json(await orderDet
 router.post('/ops/scan', handle(async (req, res) => {
   const code = parse(z.string().trim().min(1, 'Scan a slip QR or type the order no.'), req.body.code);
   const found = await findOrderByCode(code);
-  res.json({ ...(await orderDetail(found.id)), via: found.via });
+  res.json({ ...(await orderDetail(found.id)), ...found });
 }));
 
 router.post('/ops/orders/status', handle(async (req, res) => {
@@ -469,23 +470,32 @@ router.get('/ops/cards/check', handle(async (req, res) => {
 /** Change the basket card on an order that hasn't been collected (wrong card typed, card lost). */
 router.patch('/ops/orders/:id/card', handle(async (req, res) => {
   const id = parse(zId, req.params.id);
-  const b = parse(z.object({ tagNo: z.string().trim().max(60) }), req.body);
-  const s = await getSettings();
-  const card = checkCard(s, b.tagNo);
+  const cardInput = z.string().trim().max(60);
+  const b = parse(z.object({ tagNo: cardInput.optional(), lineCards: z.array(cardInput).min(1).max(50).optional() })
+    .refine(x => x.tagNo !== undefined || x.lineCards, 'Enter basket cards.'), req.body);
   await db.tx(async () => {
     await db.lockRow('orders', id);
+    await db.lockRow('workspaces', workspaceId());
     const o = await getOrderRow(id);
     if (!['RECEIVED', 'WASHING', 'READY'].includes(o.status)) throw new HttpError(409, `${o.order_no} is ${o.status.toLowerCase()}; its card can't be changed.`);
-    if (card) {
-      const busy = await cardInUse(card, id);
-      if (busy) throw new HttpError(409, `Card ${card} is still on ${busy.order_no} (${busy.status.toLowerCase()}, not collected). Use another card.`, { code: 'CARD_IN_USE' });
-    }
-    await db.run(`UPDATE orders SET tag_no = ?, tag_key = ?, updated_at = ? WHERE workspace_id = ${workspaceId()} AND (id = ?)`, [card, card ? codeKey(card) : null, nowIso(), id]).catch((e: unknown) => {
+    const lines = await db.all<{ line_no: number }>('SELECT line_no FROM invoice_items WHERE order_id = ? ORDER BY line_no', [id]);
+    if (b.lineCards && b.lineCards.length !== lines.length) throw new HttpError(400, 'Enter one basket assignment per service line.');
+    if (!b.lineCards && o.basket_cards) throw new HttpError(409, 'Update the basket cards by service on the latest counter screen.');
+    const raw = b.lineCards ?? Array.from({ length: Math.max(1, lines.length) }, () => b.tagNo ?? '');
+    const { tagNos, tag_no: card, basket_cards: basketCards } = await invoiceCards(await getSettings(), raw, id);
+    await db.run(`UPDATE orders SET tag_no = ?, tag_key = ?, basket_cards = ?, updated_at = ? WHERE workspace_id = ${workspaceId()} AND id = ?`,
+      [card, card ? codeKey(card) : null, basketCards, nowIso(), id]).catch((e: unknown) => {
       if (isUniqueError(e)) throw new HttpError(409, `Card ${card} was just given to another basket. Use another card.`, { code: 'CARD_IN_USE' });
       throw e;
     });
-    await addEvent(id, 'CARD', card ? `Basket card ${card}` : 'Basket card removed', actor(req).id);
-    await logActivity(actor(req).id, 'ORDER_CARD', 'order', o.order_no, card ?? 'removed');
+    for (const [index, line] of lines.entries()) {
+      const tag = tagNos[index];
+      await db.run('UPDATE invoice_items SET tag_no = ?, tag_key = ? WHERE workspace_id = ? AND order_id = ? AND line_no = ?',
+        [tag, tag ? codeKey(tag) : null, workspaceId(), id, line.line_no]);
+    }
+    const assignment = basketCards ?? card;
+    await addEvent(id, 'CARD', assignment ? `Basket cards assigned: ${assignment}` : 'Basket card removed', actor(req).id);
+    await logActivity(actor(req).id, 'ORDER_CARD', 'order', o.order_no, assignment ?? 'removed');
   });
   res.json(await orderDetail(id));
 }));

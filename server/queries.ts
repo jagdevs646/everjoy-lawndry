@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import crypto from 'node:crypto';
-import { QR_STEP_SECONDS, formatCard, getSettings, matchSeries, orderKeys, qrSignature } from './rules.js';
+import { QR_STEP_SECONDS, formatCard, getSettings, matchSeries, openBasketCards, orderKeys, qrSignature } from './rules.js';
 import { awaitingSql, codeKey, dayKey, HttpError, likeContains, nowIso } from './util.js';
 import { signoffsFor } from './signoff.js';
 
@@ -8,7 +8,7 @@ import { signoffsFor } from './signoff.js';
    The late flag takes one `?` (the current time), bound before any WHERE params. */
 const ORDER_COLS = `o.id, o.order_no, o.student_id, o.hostel_name, o.room_no, o.mobile, o.weight_kg, o.clothes_count, o.service, o.note,
   o.status, o.within_kg, o.extra_kg, o.amount, o.payment_status, o.paid_method, o.paid_ref, o.paid_at, o.received_at, o.day_key,
-  o.expected_at, o.ready_at, o.delivered_at, o.returned_count, o.cancel_reason, o.cooldown_override_until,
+  o.expected_at, o.ready_at, o.delivered_at, o.returned_count, o.cancel_reason, o.cooldown_override_until, o.basket_cards,
   o.service_id, o.service_name, o.unit, o.rate, o.charge_note, o.customer_type, o.intake_mode, o.subtotal, o.express_fee, o.gst_rate, o.gst_amount,
   CASE WHEN u.account_type='GUEST' THEN 'WALKIN' WHEN u.account_type='CUSTOMER' THEN 'CUSTOMER' ELSE st.kind END AS customer_kind, o.tag_no, u.photo AS student_photo,
   o.dropoff_ack, o.dropoff_ack_at, o.pickup_ack, o.pickup_ack_at, o.dropoff_needed,
@@ -50,8 +50,10 @@ function orderWhere(f: OrderFilters, now: string) {
   if (f.q) {
     const q = f.q.trim();
     const like = likeContains(q);
-    where.push(`(o.order_key = ? OR LOWER(o.order_no) LIKE LOWER(?) ESCAPE '\\' OR o.tag_key = ? OR LOWER(o.tag_no) LIKE LOWER(?) ESCAPE '\\' OR LOWER(st.id_card_no) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.name) LIKE LOWER(?) ESCAPE '\\' OR o.room_no = ? OR LOWER(o.mobile) LIKE LOWER(?) ESCAPE '\\')`);
-    p.push(codeKey(q), like, codeKey(q), like, like, like, q, like);
+    where.push(`(o.order_key = ? OR LOWER(o.order_no) LIKE LOWER(?) ESCAPE '\\' OR o.tag_key = ? OR LOWER(o.tag_no) LIKE LOWER(?) ESCAPE '\\'
+      OR EXISTS (SELECT 1 FROM invoice_items i WHERE i.order_id=o.id AND (i.tag_key=? OR LOWER(i.tag_no) LIKE LOWER(?) ESCAPE '\\'))
+      OR LOWER(st.id_card_no) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.name) LIKE LOWER(?) ESCAPE '\\' OR o.room_no = ? OR LOWER(o.mobile) LIKE LOWER(?) ESCAPE '\\')`);
+    p.push(codeKey(q), like, codeKey(q), like, codeKey(q), like, like, like, q, like);
   }
   return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', p };
 }
@@ -82,7 +84,7 @@ export async function orderDetail(id: number, opts: { includeQr?: boolean } = {}
   const requests = opts.includeQr ? [] : (await db.all<Record<string, unknown> & { expires_at: string }>(`SELECT r.kind, r.returned_count, r.note, r.pay_method, r.status, r.reason, r.tries,
       r.created_at, r.expires_at, u.name AS staff_name FROM confirm_requests r JOIN actor_names u ON u.id = r.staff_id WHERE r.order_id = ? AND r.expires_at > ?`, [id, nowIso()]))
     .map(r => ({ ...r, seconds_left: Math.max(0, Math.round((Date.parse(r.expires_at) - Date.now()) / 1000)) }));
-  const items = await db.all('SELECT line_no,service_id,service_name,garment,unit,rate,weight_kg,clothes_count,amount,within_kg,extra_kg FROM invoice_items WHERE order_id=? ORDER BY line_no',[id]);
+  const items = await db.all('SELECT line_no,service_id,service_name,garment,unit,rate,weight_kg,clothes_count,amount,within_kg,extra_kg,tag_no FROM invoice_items WHERE order_id=? ORDER BY line_no',[id]);
   return { ...o, items, events, signoffs, confirm_requests: requests };
 }
 
@@ -117,13 +119,13 @@ export async function findOrderByCode(code: string) {
   // A basket card on an order that hasn't been collected yet (one card is on one open basket at most).
   // Only the number typed: the card with that number in any series (A256, BLUE-256…).
   const cardKeys = [...new Set([key, ...(/^\d{1,9}$/.test(key) ? s.card_series.filter(x => +key >= x.from && +key <= x.to).map(x => codeKey(formatCard(x, +key))) : [])])];
-  const cardHits = await db.all<Hit>(`SELECT id, order_no, tag_no FROM orders WHERE tag_key IN (${cardKeys.map(() => '?').join(',')}) AND status IN ('RECEIVED','WASHING','READY')`, cardKeys);
+  const cardHits = await db.all<Hit>(`SELECT id, order_no, tag_no FROM (${openBasketCards}) AS cards WHERE tag_key IN (${cardKeys.map(() => '?').join(',')})`, cardKeys);
   if (cardHits.length > 1) throw new HttpError(409, `More than one basket has a card with this no.: ${cardHits.map(h => `${h.tag_no} on ${h.order_no}`).join(', ')}. Type the full card no.`);
   const c = cardHits[0];
   const o = orders[0];
   if (orders.length > 1) throw new HttpError(409, `More than one order matches “${raw}”: ${orders.map(x => x.order_no).join(', ')}. Type the full order no.`);
   if (c && o && c.id !== o.id) throw new HttpError(409, `Card ${c.tag_no} is on ${c.order_no}, and there is also an order ${o.order_no}. Type the full order no. for the order, or check the card.`);
-  if (c) return { id: c.id, via: 'CARD' as const };
+  if (c) return { id: c.id, via: 'CARD' as const, matched_card: c.tag_no };
   if (o) return { id: o.id, via: 'NUMBER' as const };
   const card = matchSeries(s.card_series, raw);
   if (card) throw new HttpError(404, `No basket is waiting on card ${card}.`);

@@ -23,7 +23,7 @@ export const COMPLAINT_CATEGORIES = ['Missing clothes', 'Damaged clothes', 'Wron
 /** Student-facing order fields: own orders only, includes the QR token for the digital slip. */
 const MY_ORDER_COLS = `id, order_no, weight_kg, clothes_count, service, note, status, within_kg, extra_kg, amount, payment_status, paid_method, paid_at,
   qr_token, received_at, expected_at, ready_at, delivered_at, returned_count, cancel_reason, hostel_name, room_no, service_name, unit, rate, charge_note, tag_no,
-  dropoff_ack, dropoff_ack_at, pickup_ack, pickup_ack_at, dropoff_needed`;
+  dropoff_ack, dropoff_ack_at, pickup_ack, pickup_ack_at, dropoff_needed, basket_cards`;
 
 /** Never send the order's QR token to the phone: send the derived key that signs the rotating QR instead. */
 const withSlipKey = <T extends Record<string, unknown>>(o: T) => {
@@ -103,7 +103,7 @@ async function pendingFor(studentId: number) {
     const o = await orderForSign(r.order_id);
     const due = await db.get<{ amount: number; payment_status: string }>('SELECT amount, payment_status FROM orders WHERE id = ?', [r.order_id]);
     requests.push({
-      order_id: r.order_id, kind: r.kind, order_no: o.order_no, tag_no: o.tag_no, staff_name: r.staff_name, created_at: r.created_at,
+      order_id: r.order_id, kind: r.kind, order_no: o.order_no, tag_no: o.basket_cards ?? o.tag_no, staff_name: r.staff_name, created_at: r.created_at,
       statement: statementFor(r.kind, o, at, r.returned_count ?? undefined, r.note ?? ''),
       key: requestKey(r), step_seconds: CODE_STEP_SECONDS, pay_method: r.pay_method,
       amount: r.kind === 'PICKUP' && due?.payment_status === 'DUE' ? due.amount : 0,

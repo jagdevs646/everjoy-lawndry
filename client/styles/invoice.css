@@ -2,13 +2,20 @@
   min-width: 0; container-type: inline-size;
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
 }
-.invoice-items > h2 { padding: 13px 14px; margin: 0; font-size: 1rem; }
+.invoice-items > h2 { padding: 15px 16px; margin: 0; font-size: 1.0625rem; }
+.invoice-default-card {
+  display: grid; gap: 8px; min-width: 0; padding: 12px 16px;
+  border-top: 1px solid var(--line); background: var(--field-bg, var(--surface-2));
+}
+.invoice-default-card b, .invoice-default-card small { display: block; }
+.invoice-default-card small { color: var(--muted); }
+.invoice-default-card .card-entry input { font-size: 1rem; min-height: 44px; }
 .invoice-line {
   display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px;
   border: 0; border-top: 1px solid var(--line);
-  grid-template-areas: "service" "quantities";
+  grid-template-areas: "service" "quantities" "card";
 }
-.invoice-line.removable { grid-template: "service remove" "quantities quantities" / minmax(0, 1fr) 44px; }
+.invoice-line.removable { grid-template: "service remove" "quantities quantities" "card card" / minmax(0, 1fr) 44px; }
 .invoice-line-service { grid-area: service; min-width: 0; }
 .invoice-line-remove { grid-area: remove; align-self: end; width: 44px; height: 44px; }
 .invoice-line-remove:hover { background: var(--bad-soft); color: var(--bad); }
@@ -16,10 +23,14 @@
 .invoice-line input, .invoice-line select { min-width: 0; width: 100%; min-height: 44px; }
 .invoice-line-quantities { grid-area: quantities; display: grid; gap: 10px; grid-template-columns: minmax(0, 128px); }
 .invoice-line-quantities.has-detail { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.invoice-line-card { grid-area: card; display: flex; align-items: end; gap: 10px; min-width: 0; }
+.invoice-line-card .field { flex: 1; }
+.invoice-line-card .link-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .invoice-items-actions { padding: 10px 14px; border-top: 1px solid var(--line); }
 @container (min-width: 510px) {
-  .invoice-line { grid-template: "service quantities" / minmax(0, 1fr) minmax(0, .9fr); align-items: end; }
-  .invoice-line.removable { grid-template: "service quantities remove" / minmax(0, 1fr) minmax(0, .9fr) 44px; }
+  .invoice-default-card { grid-template-columns: 1fr 1fr; }
+  .invoice-line { grid-template: "service quantities" "card card" / minmax(0, 1fr) minmax(0, .9fr); align-items: end; }
+  .invoice-line.removable { grid-template: "service quantities remove" "card card card" / minmax(0, 1fr) minmax(0, .9fr) 44px; }
 }
 .counter-invoice { background:#fcf8ef; color:#282724; padding:1rem; border:1px solid #d2c8b6; border-radius:.55rem }
 .counter-invoice h2 { font-size:1.15rem; margin:0 0 .7rem }

@@ -51,3 +51,41 @@ it('prices a campus basket with one free allowance, one express fee and a garmen
   expect(historical.body.items[2]).toMatchObject({ service_name:'Test dry clean', garment:'Coat', amount:120 });
   expect(await make({name:'Test dry clean',unit:'PIECE',rate:75,hosteler_rate:40})).not.toBe(dry);
 });
+
+it('shares baskets within one order, reserves every card, and releases them after handover', async () => {
+  const agent = request.agent(app);
+  const post = (path: string, data: object) => agent.post('/api' + path).set('x-ej', '1').send(data);
+  await post('/auth/login', { loginId:'ADMIN', password:'Everjoy@123' }).expect(200);
+  const settings = { card_required:true, card_series:[], sign_dropoff:false, sign_pickup:false, max_active_orders:0, gst_rate:0 };
+  await agent.put('/api/admin/settings').set('x-ej', '1').send(settings).expect(200);
+  const wash = await db.get<{ id: number }>("SELECT id FROM services WHERE workspace_id=1 AND name='Wash & fold'");
+  const iron = await db.get<{ id: number }>("SELECT id FROM services WHERE workspace_id=1 AND name='Ironing only'");
+  const student = await db.get<{ user_id: number }>("SELECT user_id FROM students WHERE id_card_no='EJ2026006'");
+  const line = { serviceId: wash!.id, weightKg:1, clothesCount:2 };
+  const body = { studentId:student!.user_id, tagNo:'BIN-100', items:[
+    line, { ...line, tagNo:'BIN100' }, { serviceId:iron!.id, clothesCount:1, tagNo:'BIN-200' },
+  ] };
+  await post('/ops/campus/quote', { ...body, tagNo:'' }).expect(422);
+  const order = (await post('/ops/campus/orders', { ...body, requestId:'basket-cards-001' }).expect(201)).body;
+  expect(order).toMatchObject({ tag_no:'BIN100', basket_cards:'BIN100, BIN200' });
+  expect(order.items.map((item: { tag_no: string }) => item.tag_no)).toEqual(['BIN100','BIN100','BIN200']);
+  for (const card of ['BIN100','BIN200']) expect((await post('/ops/scan', { code:card }).expect(200)).body.id).toBe(order.id);
+  const secondary = await post('/ops/scan', { code:'BIN200' }).expect(200);
+  expect(secondary.body.matched_card).toBe('BIN200');
+  expect((await agent.get('/api/ops/orders?q=BIN200')).body.rows.map((row:{id:number}) => row.id)).toContain(order.id);
+  await post('/ops/orders', { ...line, studentId:body.studentId, tagNo:'BIN-200' }).expect(409);
+  await agent.patch('/api/ops/orders/' + order.id + '/card').set('x-ej','1').send({ tagNo:'BIN100' }).expect(409);
+  const edit = await agent.patch('/api/ops/orders/' + order.id + '/card').set('x-ej','1')
+    .send({ lineCards:['BIN-100','BIN-100','BIN-300'] }).expect(200);
+  expect(edit.body.basket_cards).toBe('BIN100, BIN300');
+  await post('/ops/scan', { code:'BIN200' }).expect(404);
+  expect((await post('/ops/scan', { code:'BIN300' }).expect(200)).body.id).toBe(order.id);
+  await post('/ops/orders/' + order.id + '/deliver', { returnedCount:5, payMethod:'CASH' }).expect(200);
+  await post('/ops/scan', { code:'BIN300' }).expect(404);
+  const second = { ...body, tagNo:'', items:[{ ...line, tagNo:'BIN-300' }] };
+  const results = await Promise.all([
+    post('/ops/campus/orders', { ...second, requestId:'basket-cards-race-01' }),
+    post('/ops/campus/orders', { ...second, requestId:'basket-cards-race-02' }),
+  ]);
+  expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+});
