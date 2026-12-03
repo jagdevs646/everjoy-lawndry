@@ -45,7 +45,7 @@ async function openFreshApp(device) {
 }
 
 async function verifyInvoice(device, backend, retailHeaders) {
-  const page = await openFreshApp(device);
+  let page = await openFreshApp(device);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('[autocomplete=username]').fill('STAFF1');
@@ -113,7 +113,7 @@ async function verifyCustomer(device, backend, retailHeaders, previous) {
   const proof = await json(await backend.post('ops/customers/' + previous.customerId + '/claim-code', { headers: retailHeaders }));
   assert.ok(proof.code, 'Expected a customer claim code');
 
-  const page = await openFreshApp(device);
+  let page = await openFreshApp(device);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.getByRole('link', { name: 'Not a student? Create a customer account' }).click();
@@ -136,7 +136,10 @@ async function verifyCustomer(device, backend, retailHeaders, previous) {
   await claimField.fill(proof.code);
   await save.click();
   await page.locator('html[data-theme=customer] .st-home').waitFor();
-  await page.reload();
+  await device.shell('am force-stop ' + app);
+  await device.shell('am start -n ' + app + '/.MainActivity');
+  page = await (await device.webView({ pkg: app, timeout: 60_000 })).page();
+  page.on('pageerror', error => errors.push(error.message));
   await page.locator('html[data-theme=customer] .st-home').waitFor();
   assert.equal(await page.getByText('Show my ID at the counter', { exact: true }).count(), 0);
   await page.getByRole('link', { name: 'My orders', exact: true }).click();

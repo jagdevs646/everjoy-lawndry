@@ -17,7 +17,7 @@ async function run() {
     const { codes } = await added.json();
     await device.shell('am start -n com.everjoy.lawndry/.MainActivity');
     const view = await device.webView({ pkg: app, timeout: 60000 });
-    const page = await view.page();
+    let page = await view.page();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.getByRole('link', { name: 'Have a claim code?' }).click();
@@ -36,10 +36,6 @@ async function run() {
       input.files = dt.files;
       input.dispatchEvent(new Event('change', {bubbles:true}));
     });
-    await page.getByRole('button', {name:'Continue'}).click();
-    await page.locator('.st-home').waitFor();
-    await page.reload();
-    await page.locator('.st-home').waitFor();
     const upiId = 'counter-test@upi';
     const updated = await backend.put('admin/settings', { data: { upi_id: '', sign_dropoff: false } });
     assert.equal(updated.status(), 200, await updated.text());
@@ -54,23 +50,18 @@ async function run() {
     }});
     assert.equal(order.status(), 201, await order.text());
     assert.equal((await order.json()).payment_status, 'DUE');
-    const pay = page.getByRole('button', { name: 'Pay by UPI', exact: true });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await page.reload();
-      try {
-        await pay.click({ timeout: 15000 });
-        break;
-      } catch (error) {
-        if (attempt === 1) {
-          console.log('Student payment screen after reload:', (await page.locator('body').innerText()).slice(0,700));
-          throw error;
-        }
-      }
-    }
+    await page.getByRole('button', {name:'Continue'}).click();
+    await page.locator('.st-home').waitFor();
+    await page.getByRole('button', { name: 'Pay by UPI', exact: true }).click();
     await page.locator('.upi-qr img').waitFor();
     await page.getByText(upiId, { exact: false }).first().waitFor();
     await page.getByRole('button', { name: 'Copy UPI ID', exact: true }).click();
     await page.getByText('UPI ID copied', { exact: true }).waitFor();
+    await device.shell('am force-stop ' + app);
+    await device.shell('am start -n ' + app + '/.MainActivity');
+    page = await (await device.webView({ pkg: app, timeout: 60000 })).page();
+    page.on('pageerror', e => errors.push(e.message));
+    await page.locator('.st-home').waitFor();
     assert.deepEqual(errors, []);
     console.log('Android WebView completed the claim, restored the session, and copied the recipient UPI ID from the student’s payment screen.');
   } finally {
