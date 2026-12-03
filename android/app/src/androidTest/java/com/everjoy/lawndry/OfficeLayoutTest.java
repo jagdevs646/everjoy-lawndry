@@ -1,0 +1,74 @@
+package com.everjoy.lawndry;
+
+import static org.junit.Assert.*;
+
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public class OfficeLayoutTest {
+    private String evaluate(ActivityScenario<MainActivity> activity, String script) throws Exception {
+        ArrayBlockingQueue<String> result = new ArrayBlockingQueue<>(1);
+        activity.onActivity(a -> a.getBridge().getWebView().evaluateJavascript(script, result::offer));
+        String value = result.poll(10, TimeUnit.SECONDS);
+        assertNotNull("No response from WebView", value);
+        return value;
+    }
+
+    private void waitFor(ActivityScenario<MainActivity> activity, String condition) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 45000;
+        while (!"true".equals(evaluate(activity, condition))) {
+            assertTrue("Timed out waiting for " + condition, SystemClock.elapsedRealtime() < deadline);
+            SystemClock.sleep(160);
+        }
+    }
+
+    @Test
+    public void officeShellAndOrderFiltersFitAndroidWebView() throws Exception {
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            waitFor(activity, "!!document.querySelector('[autocomplete=username]')");
+            evaluate(activity, "(() => {" +
+                "const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;" +
+                "for(const [sel,value] of [['[autocomplete=username]','ADMIN'],['input[type=password]','Everjoy@123']]){" +
+                "const e=document.querySelector(sel);set.call(e,value);e.dispatchEvent(new Event('input',{bubbles:true}));}" +
+                "document.querySelector('form.auth-card').requestSubmit();})()");
+            waitFor(activity, "!!document.querySelector('.ad-context')");
+            for (int width : new int[] {320, 360, 390, 768, 1280}) {
+                double density = Double.parseDouble(evaluate(activity, "devicePixelRatio"));
+                activity.onActivity(a -> {
+                    WebView web = a.getBridge().getWebView();
+                    ViewGroup.LayoutParams params = web.getLayoutParams();
+                    params.width = (int)Math.round(width * density);
+                    web.setLayoutParams(params);
+                });
+                waitFor(activity, "innerWidth === " + width);
+                evaluate(activity, "location.hash='/w/ALL/'");
+                waitFor(activity, "!!document.querySelector('.office-today') && location.hash.startsWith('#/w/ALL/')");
+                JSONArray home = new JSONArray(evaluate(activity, "[innerWidth,document.documentElement.scrollWidth," +
+                    "document.querySelector('.ad-location select').getBoundingClientRect().height," +
+                    "document.querySelector('.ad-tabs a').getBoundingClientRect().height]"));
+                assertTrue("Office home overflows", home.getInt(1) <= width);
+                if (width <= 768) {
+                    assertTrue("Workspace picker is too short", home.getDouble(2) >= 44);
+                    assertTrue("Mobile navigation is too short", home.getDouble(3) >= 44);
+                }
+                evaluate(activity, "location.hash='/w/CAMPUS/register?status=AGED_READY&from='");
+                waitFor(activity, "document.querySelector('.order-queue')?.textContent.includes('Ready over 3 days') === true");
+                JSONArray orders = new JSONArray(evaluate(activity, "[innerWidth,document.documentElement.scrollWidth," +
+                    "document.querySelector('.order-search input').getBoundingClientRect().height]"));
+                assertTrue("Order register overflows", orders.getInt(1) <= width);
+                if (width <= 768) assertTrue("Order search is too short", orders.getDouble(2) >= 44);
+                Log.i("EverjoyLayout", "Office width=" + width + " home=" + home + " orders=" + orders);
+            }
+        }
+    }
+}
