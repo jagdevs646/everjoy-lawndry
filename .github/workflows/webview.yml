@@ -39,3 +39,44 @@ jobs:
             curl --retry 15 --retry-all-errors --retry-delay 2 -fsS http://localhost:3344/api/health
             (cd android && bash gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.everjoy.lawndry.PasswordLayoutTest,com.everjoy.lawndry.OfficeLayoutTest)
             adb logcat -d -s EverjoyLayout:I
+      - name: Build Android test download for Everjoy's web server
+        env:
+          VITE_API_BASE: https://everjoy-lawndry.onrender.com
+        run: |
+          npx vite build --mode app
+          npx cap sync android
+          (cd android && bash gradlew :app:assembleDebug)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: everjoy-office-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+  ios-simulator:
+    runs-on: macos-15
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --include=dev
+      - run: npm run app:ios
+      - name: Build Everjoy for iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/everjoy-ios" CODE_SIGNING_ALLOWED=NO build | tail -75
+      - name: Launch iOS Simulator app and capture initial screen
+        run: |
+          simulator="$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")) )')"
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+          xcrun simctl status_bar "$simulator" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+          xcrun simctl install "$simulator" "$RUNNER_TEMP/everjoy-ios/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl launch "$simulator" com.everjoy.lawndry
+          sleep 12
+          xcrun simctl io "$simulator" screenshot "$RUNNER_TEMP/everjoy-ios-simulator.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: everjoy-office-ios-simulator
+          path: |
+            ${{ runner.temp }}/everjoy-ios-simulator.png
+            ${{ runner.temp }}/everjoy-ios/Build/Products/Debug-iphonesimulator/App.app

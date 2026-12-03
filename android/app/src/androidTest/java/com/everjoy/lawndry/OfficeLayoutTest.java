@@ -67,6 +67,10 @@ public class OfficeLayoutTest {
                     "document.querySelector('.order-search input').getBoundingClientRect().height]"));
                 assertTrue("Order register overflows", orders.getInt(1) <= width);
                 if (width <= 768) assertTrue("Order search is too short", orders.getDouble(2) >= 44);
+                evaluate(activity, "location.hash='/w/ALL/stats'");
+                waitFor(activity, "!!document.querySelector('.meter-row')");
+                assertEquals("Analytics must fit the viewport", "true",
+                    evaluate(activity, "document.documentElement.scrollWidth <= innerWidth"));
                 Log.i("EverjoyLayout", "Office width=" + width + " home=" + home + " orders=" + orders);
             }
         }
