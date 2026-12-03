@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db, insertId, logActivity, nextCounter, notify } from './db.js';
 import { HttpError, MAX_ID, addDays, awaitingSql, codeKey, dayKey, looseKey, localDateTimeIso, monthKey, nowIso, parse, round2 } from './util.js';
 import { slipKey } from './auth.js';
+import { mailUsable } from './mail.js';
 import { orderForSign, recordSignoff, resetDropoff, statementFor, type Origin, type Proof } from './signoff.js';
 
 /* ---------------------------------------------------------------- settings */
@@ -144,6 +145,11 @@ export async function getSettings(): Promise<Settings> {
   // Older installs stored over_limit_action; BLOCK meant "no paid extra".
   if (stored.allow_paid_extra === undefined && stored.over_limit_action) stored.allow_paid_extra = stored.over_limit_action === 'CHARGE';
   const merged = { ...defaultSettings, ...stored };
+  // A new retail workspace can register customers before a mail provider is set up.
+  // An explicit office setting is kept even when the provider is unavailable.
+  if (currentWorkspace().kind === 'RETAIL' && stored.student_email_otp === undefined) {
+    merged.student_email_otp = mailUsable();
+  }
   // Series saved before prefix/suffix/leading zeros existed.
   merged.order_no_format = { ...defaultSettings.order_no_format, ...(merged.order_no_format ?? {}) };
   merged.card_series = (merged.card_series ?? []).map((x: Partial<CardSeries>) => ({ prefix: x.prefix ?? '', suffix: x.suffix ?? '', from: Number(x.from), to: Number(x.to), pad: x.pad ?? 0, blocked: x.blocked ?? [] }));
