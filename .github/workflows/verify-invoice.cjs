@@ -134,8 +134,17 @@ async function verifyCustomer(device, backend, retailHeaders, previous) {
   const claimField = page.locator('input[autocomplete="one-time-code"]');
   await claimField.waitFor();
   await claimField.fill(proof.code);
+  const activation = page.waitForResponse(r=>r.url().endsWith('/auth/customer-signup')&&r.request().method()==='POST');
   await save.click();
-  await page.locator('html[data-theme=customer] .st-home').waitFor();
+  const response = await activation;
+  const result = await response.json().catch(()=>({}));
+  console.log('Customer activation response',response.status(),result.error||result.user?.account_type||result.purpose);
+  try {
+    await page.locator('html[data-theme=customer] .st-home').waitFor();
+  } catch (e) {
+    console.log('Customer activation screen:',(await page.locator('body').innerText()).slice(0,900));
+    throw e;
+  }
   await device.shell('am force-stop ' + app);
   await device.shell('am start -n ' + app + '/.MainActivity');
   page = await (await device.webView({ pkg: app, timeout: 60_000 })).page();

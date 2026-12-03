@@ -54,7 +54,22 @@ async function run() {
     await page.locator('.st-home').waitFor();
     await page.getByRole('button', { name: 'Pay by UPI', exact: true }).click();
     await page.locator('.upi-qr img').waitFor();
-    await page.getByText(upiId, { exact: false }).first().waitFor();
+    try { await page.getByText(upiId, { exact: false }).first().waitFor({ timeout:12000 }); }
+    catch (e) {
+      console.log('Payment screen:', await page.locator('.upi-qr').innerText());
+      console.log('Payment image:', await page.locator('.upi-qr img').evaluate(i=>({complete:i.complete,width:i.naturalWidth,height:i.naturalHeight})));
+      console.log('Decode:',
+        await page.locator('.upi-qr img').evaluate(async image => {
+          await image.decode();
+          const canvas=document.createElement('canvas');
+          canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+          const ctx=canvas.getContext('2d');
+          ctx.drawImage(image,0,0);
+          const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+          return {width:data.width,height:data.height,pixel:Array.from(data.data.slice(0,4))};
+        }).catch(error=>String(error)));
+      throw e;
+    }
     await page.getByRole('button', { name: 'Copy UPI ID', exact: true }).click();
     await page.getByText('UPI ID copied', { exact: true }).waitFor();
     await device.shell('am force-stop ' + app);

@@ -41,7 +41,4 @@ jobs:
             cd android && bash gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.everjoy.lawndry.PasswordLayoutTest
             adb logcat -d -s EverjoyLayout:I
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            verification_status=0
-            NODE_PATH=/tmp/ej-webview-runner/node_modules node .github/workflows/verify-claim.cjs || verification_status=1
-            NODE_PATH=/tmp/ej-webview-runner/node_modules node .github/workflows/verify-invoice.cjs || verification_status=1
-            exit "$verification_status"
+            bash -c 'NODE_PATH=/tmp/ej-webview-runner/node_modules node .github/workflows/verify-claim.cjs; claim=$?; NODE_PATH=/tmp/ej-webview-runner/node_modules node .github/workflows/verify-invoice.cjs; invoice=$?; test "$claim" -eq 0 && test "$invoice" -eq 0'
