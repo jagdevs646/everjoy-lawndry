@@ -1,6 +1,7 @@
+import { useId, useRef } from 'react';
 import type { Service } from './api';
 import { rupees } from './lib';
-import { Button, Field } from './ui';
+import { Button, Field, IconButton } from './ui';
 import './styles/invoice.css';
 
 export type InvoiceLine = { serviceId: number; weightKg: number; clothesCount: number; garment?: string };
@@ -11,29 +12,47 @@ export type InvoiceQuote = {
 };
 
 export function InvoiceItems({ services, items, onChange }: { services: Service[]; items: InvoiceLine[]; onChange: (items: InvoiceLine[]) => void }) {
+  const title = useId();
+  const focusLine = useRef<number | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const edit = (index: number, line: InvoiceLine) => onChange(items.map((old, i) => i === index ? line : old));
-  return <div className="invoice-items">
+  return <section className="invoice-items" aria-labelledby={title}>
+    <h2 id={title}>Services</h2>
     {items.map((line, index) => {
       const service = services.find(s => s.id === line.serviceId);
       const garments = service?.garment_rates ?? [];
-      return <fieldset key={index} className="invoice-line"><legend>Service {index + 1}</legend>
-        <Field label="Laundry service"><select required value={line.serviceId || ''} onChange={e => edit(index, blankLine(Number(e.target.value)))}>
-          <option value="" disabled>Choose a service</option>
-          {services.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select></Field>
-        {garments.length > 0 && <Field label="Garment"><select required value={line.garment || ''} onChange={e => edit(index, { ...line, garment: e.target.value })}>
-          <option value="" disabled>Choose a garment</option>
-          {garments.map(g => <option key={g.name} value={g.name}>{g.name} · {rupees(g.rate)}</option>)}
-        </select></Field>}
-        <div className="field-row">
-          {service?.unit === 'KG' && <Field label="Weight (kg)"><input required type="number" inputMode="decimal" min="0.01" max="50" step="0.01" value={line.weightKg || ''} onChange={e => edit(index,{ ...line, weightKg: Number(e.target.value) })}/></Field>}
-          <Field label={service?.unit === 'PIECE' ? 'Pieces' : 'Number of clothes'}><input required type="number" inputMode="numeric" min="1" max="300" step="1" value={line.clothesCount || ''} onChange={e => edit(index,{ ...line, clothesCount: Number(e.target.value) })}/></Field>
+      const hasDetail = !!garments.length || service?.unit === 'KG';
+      return <fieldset key={index} className={`invoice-line${items.length > 1 ? ' removable' : ''}`}>
+        <legend className="sr-only">Service {index + 1}</legend>
+        <div className="invoice-line-service">
+          <Field label="Laundry service"><select required value={line.serviceId || ''} onChange={e => edit(index, blankLine(Number(e.target.value)))} ref={input => {
+            if (input && focusLine.current === index) { focusLine.current = null; input.focus(); }
+          }}>
+            <option value="" disabled>Choose a service</option>
+            {services.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select></Field>
         </div>
-        {items.length > 1 && <Button type="button" size="sm" onClick={() => onChange(items.filter((_,i) => i !== index))}>Remove line</Button>}
+        {service && <div className={`invoice-line-quantities${hasDetail ? ' has-detail' : ''}`}>
+          {garments.length > 0 && <Field label="Garment"><select required value={line.garment || ''} onChange={e => edit(index, { ...line, garment: e.target.value })}>
+            <option value="" disabled>Choose a garment</option>
+            {garments.map(g => <option key={g.name} value={g.name}>{g.name} · {rupees(g.rate)}</option>)}
+          </select></Field>}
+          {service.unit === 'KG' && <Field label="Weight (kg)"><input required type="number" inputMode="decimal" min="0.01" max="50" step="0.01" value={line.weightKg || ''} onChange={e => edit(index,{ ...line, weightKg: Number(e.target.value) })}/></Field>}
+          <Field label={service.unit === 'PIECE' ? 'Pieces' : 'Number of clothes'}><input required type="number" inputMode="numeric" min="1" max="300" step="1" value={line.clothesCount || ''} onChange={e => edit(index,{ ...line, clothesCount: Number(e.target.value) })}/></Field>
+        </div>}
+        {items.length > 1 && <IconButton className="invoice-line-remove" type="button" icon="x" label={`Remove service ${index + 1}`} onClick={() => {
+          onChange(items.filter((_, i) => i !== index));
+          addButton.current?.focus();
+        }} />}
       </fieldset>;
     })}
-    <Button type="button" icon="plus" disabled={items.length >= 30} onClick={() => onChange([...items, blankLine(services[0]?.id)])}>Add another service</Button>
-  </div>;
+    <div className="invoice-items-actions">
+      <Button ref={addButton} type="button" icon="plus" disabled={items.length >= 30} onClick={() => {
+        focusLine.current = items.length;
+        onChange([...items, blankLine()]);
+      }}>Add another service</Button>
+    </div>
+  </section>;
 }
 
 export function InvoiceSummary({ quote }: { quote: InvoiceQuote | null }) {
