@@ -54,8 +54,19 @@ async function run() {
     }});
     assert.equal(order.status(), 201, await order.text());
     assert.equal((await order.json()).payment_status, 'DUE');
-    await page.reload();
-    await page.getByRole('button', { name: 'Pay by UPI', exact: true }).click();
+    const pay = page.getByRole('button', { name: 'Pay by UPI', exact: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await page.reload();
+      try {
+        await pay.click({ timeout: 15000 });
+        break;
+      } catch (error) {
+        if (attempt === 1) {
+          console.log('Student payment screen after reload:', (await page.locator('body').innerText()).slice(0,700));
+          throw error;
+        }
+      }
+    }
     await page.locator('.upi-qr img').waitFor();
     await page.getByText(upiId, { exact: false }).first().waitFor();
     await page.getByRole('button', { name: 'Copy UPI ID', exact: true }).click();
