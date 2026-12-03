@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
+import QRCode from 'qrcode';
 import { createApp } from '../server/app.js';
 import { outbox } from '../server/mail.js';
 
@@ -502,6 +503,17 @@ describe('services, plans and walk-ins', () => {
 
 describe('UPI QR', () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  it('returns the receiver from an uploaded UPI PNG before falling back to browser decoding', async () => {
+    const buffer=await QRCode.toBuffer('upi://pay?pa=counter%40upi',{width:350});
+    await admin.post('/api/admin/upi-qr').set('x-ej','1').attach('qr',buffer,{filename:'payment.png',contentType:'image/png'}).expect(201);
+    const received=await staff.get('/api/payment-info').expect(200);
+    expect(received.body).toMatchObject({upi_id:'counter@upi',has_upi_qr:true});
+    await put(admin,'/api/admin/settings',{upi_id:'office@upi'}).then(r=>expect(r.status).toBe(200));
+    expect((await staff.get('/api/payment-info')).body.upi_id).toBe('office@upi');
+    await put(admin,'/api/admin/settings',{upi_id:''}).then(r=>expect(r.status).toBe(200));
+    await admin.delete('/api/admin/upi-qr').set('x-ej','1').expect(204);
+  });
+
   it('admin uploads the QR; signed-in users can see it', async () => {
     const s = await newStudent();
     expect((await s.agent.get('/api/upi-qr')).status).toBe(404);

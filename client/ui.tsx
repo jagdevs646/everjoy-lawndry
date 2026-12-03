@@ -1,3 +1,4 @@
+import { upiIdFromText } from '../shared/upi';
 import { selectedWorkspace, sessionGeneration } from './platform';
 import { ButtonHTMLAttributes, ReactNode, Ref, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -429,12 +430,7 @@ async function upiIdFromQr(imageUrl: string) {
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
   const { default: decode } = await import('jsqr');
-  const text = decode(pixels.data, pixels.width, pixels.height)?.data;
-  if (!text) return '';
-  const link = new URL(text.trim());
-  if (link.protocol !== 'upi:' || link.hostname !== 'pay') return '';
-  const id = link.searchParams.get('pa')?.trim() || '';
-  return /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+$/.test(id) ? id : '';
+  return upiIdFromText(decode(pixels.data, pixels.width, pixels.height)?.data ?? '');
 }
 
 /** Show the workspace payment QR, recipient ID and payment action. */
