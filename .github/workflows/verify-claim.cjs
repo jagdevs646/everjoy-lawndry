@@ -1,5 +1,6 @@
 const { _android, request } = require('playwright-core');
 const assert = require('node:assert/strict');
+const QRCode = require('qrcode');
 
 async function run() {
   const app = 'com.everjoy.lawndry';
@@ -40,8 +41,11 @@ async function run() {
     await page.reload();
     await page.locator('.st-home').waitFor();
     const upiId = 'counter-test@upi';
-    const updated = await backend.put('admin/settings', { data: { upi_id: upiId, sign_dropoff: false } });
+    const updated = await backend.put('admin/settings', { data: { upi_id: '', sign_dropoff: false } });
     assert.equal(updated.status(), 200, await updated.text());
+    const buffer = await QRCode.toBuffer('upi://pay?pa=' + encodeURIComponent(upiId), { width: 350 });
+    const qr = await backend.post('admin/upi-qr', { multipart: { qr: { name: 'payment.png', mimeType: 'image/png', buffer } } });
+    assert.equal(qr.status(), 201, await qr.text());
     const lookup = await backend.get('ops/students/lookup', { params: { code: 'WEBVIEW101' } });
     assert.equal(lookup.status(), 200, await lookup.text());
     const { student } = await lookup.json();
