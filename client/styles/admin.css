@@ -530,7 +530,7 @@ html[data-theme='admin'] [hidden] { display: none !important; }
 .ad-main, .ad-main > *, .office-today > *, .order-search input { min-width: 0; }
 @media (max-width: 900px) {
   .ad-shell { grid-template-columns: minmax(0, 1fr); }
-  .order-search input { min-height: 44px; }
+  .filters.order-search input { min-height: 44px !important; }
   .admin-report-layout > .segmented { flex-wrap: wrap; }
 }
 @media (max-width: 900px) {
