@@ -805,6 +805,30 @@ describe('university email codes', () => {
     expect(card).toMatchObject({ valid_from: '2026-07-01', valid_until: '2026-12-31', claimable: 0, email: 'mail.student@uni.test' });
     expect(card.email_verified_at).toBeTruthy();
   });
+
+  it('emails imported students individually without resending the same invitation', async () => {
+    const upload = await admin.post('/api/admin/import/students').set('x-ej', '1').attach('file', await xlsx([
+      { 'ID Card No': 'INVM001', 'Full Name': 'Invite One', 'Mobile': '9811188101', 'University Email': 'invite.one@uni.test', 'Hostel': 'Test Hostel', 'Room': '8' },
+      { 'ID Card No': 'INVM002', 'Full Name': 'Invite Two', 'Mobile': '9811188102', 'University Email': '', 'Hostel': 'Test Hostel', 'Room': '8' },
+    ]), { filename: 'invites.xlsx' });
+    expect(upload.status, upload.body.error).toBe(200);
+    const [first, second] = upload.body.codes;
+    expect([first.hasEmail, second.hasEmail]).toEqual([true, false]);
+
+    const path = '/api/admin/students/claim-invite';
+    expect((await post(staff, path, first)).status).toBe(403);
+    expect((await post(admin, path, { ...first, code: second.code, email: 'other@uni.test' })).status).toBe(409);
+    const same = await Promise.all([post(admin, path, first), post(admin, path, first)]);
+    expect(same.filter(r => r.body.state === 'SENT')).toHaveLength(1);
+    expect((await post(admin, path, first)).body.state).toBe('ALREADY_SENT');
+    expect((await post(admin, path, second)).body.state).toBe('NO_EMAIL');
+    const messages = outbox.filter(m => m.to === 'invite.one@uni.test');
+    expect(messages).toHaveLength(1);
+    expect(messages[0].text).toContain(first.code);
+    expect(messages[0].text).toContain('https://everjoy-lawndry.onrender.com/#/claim');
+    expect(messages[0].text).toContain('https://everjoy-lawndry.onrender.com/download.html');
+    expect(messages[0].text).not.toContain(second.idCardNo);
+  });
 });
 
 describe('profile photo', () => {

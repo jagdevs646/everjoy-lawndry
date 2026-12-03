@@ -473,6 +473,9 @@ export async function migrateLegacySchema() {
     ['users', 'password_expires_at', 'TEXT'],                     // temporary passwords stop working after this
     ['students', 'claim_hash', 'TEXT'],                            // imported account: sha256 of the one-time claim code
     ['students', 'claim_expires_at', 'TEXT'],
+    ['students', 'claim_invite_key', 'TEXT'],
+    ['students', 'claim_invite_attempt_at', 'TEXT'],
+    ['students', 'claim_invite_sent_at', 'TEXT'],
     ['students', 'claim_ticket_hash', 'TEXT'],
     ['students', 'claim_ticket_until', 'TEXT'],
     ['students', 'claimed_at', 'TEXT'],

@@ -386,6 +386,7 @@ function AckMarks({ o }: { o: Order }) {
 
 export function actionText(a: string) {
   return ({
+    STUDENT_INVITE_SENT: 'emailed a registration invitation to',
     SHIFT_CLOSE_SUBMITTED: 'submitted shift', SHIFT_CLOSE_ACCEPTED: 'accepted shift', SHIFT_CLOSE_RETURNED: 'returned shift',
     ORDER_CREATED: 'took order', ORDER_STATUS: 'updated', ORDER_DELIVERED: 'handed over', ORDER_CANCELLED: 'cancelled', ORDER_CORRECTED: 'corrected',
     DROPOFF_SIGNED: 'drop-off confirmed by student:', DROPOFF_DISPUTED: 'student disputes drop-off of', PICKUP_SIGNED: 'collection confirmed by student:',
@@ -1311,12 +1312,69 @@ function CodeList({ codes }: { codes: ClaimCode[] }) {
   </div>;
 }
 
+type InviteState = 'SENT' | 'ALREADY_SENT' | 'NO_EMAIL';
+type InviteResult = InviteState | { error: string };
+
+function ImportInvitations({ codes, onBusy }: { codes: ClaimCode[]; onBusy: (busy: boolean) => void }) {
+  const mail = useLoad(() => api<{ configured: boolean; local: boolean }>('/admin/mail-status'), []);
+  const [workspace] = useState(selectedWorkspace);
+  const [results, setResults] = useState<Record<string, InviteResult>>({});
+  const [busy, setBusy] = useState(false);
+  const eligible = codes.filter(c => c.hasEmail);
+  const completed = eligible.filter(c => typeof results[c.idCardNo] === 'string');
+  const sent = completed.filter(c => results[c.idCardNo] !== 'NO_EMAIL').length;
+  const noEmail = codes.length - eligible.length + completed.length - sent;
+  const failed = eligible.flatMap(c => {
+    const result = results[c.idCardNo];
+    return typeof result === 'object' ? [{ ...c, error: result.error }] : [];
+  });
+  const send = async () => {
+    const pending = eligible.filter(c => typeof results[c.idCardNo] !== 'string');
+    setBusy(true);
+    onBusy(true);
+    try {
+      // Limit simultaneous provider requests while processing large imports in one action.
+      let cursor = 0;
+      await Promise.all(Array.from({ length: Math.min(pending.length, 4) }, async () => {
+        while (cursor < pending.length) {
+          const { idCardNo, code } = pending[cursor++];
+          let result: InviteResult;
+          try {
+            result = (await api<{ state: InviteState }>('/admin/students/claim-invite', { workspace, body: { idCardNo, code } })).state;
+          } catch (error) {
+            result = { error: (error as Error).message };
+          }
+          setResults(current => ({ ...current, [idCardNo]: result }));
+        }
+      }));
+    } finally {
+      setBusy(false);
+      onBusy(false);
+    }
+  };
+  return <section className="ad-card stack">
+    <h2>Email registration instructions</h2>
+    <p>Send each new student a private invitation with their claim code and instructions for the website and app.</p>
+    {mail.error && <ErrorNote error={mail.error} retry={mail.reload} />}
+    {mail.data && !mail.data.configured && <p className="muted">{mail.data.local ? 'Test mode. Invitations go to the test outbox.' : 'Email sending is unavailable until a verified sender is configured in Render.'}</p>}
+    <p role="status">{sent} {mail.data?.local ? 'in test outbox' : 'sent'} · {noEmail} without an email · {failed.length} failed
+      {busy && ` · ${Object.keys(results).length} of ${eligible.length} processed`}</p>
+    {eligible.length > completed.length && <Button tone="primary" icon="megaphone" busy={busy} disabled={!mail.data?.configured && !mail.data?.local} onClick={() => void send()}>
+      {failed.length ? 'Retry failed invitations' : `Email ${eligible.length} ${eligible.length === 1 ? 'student' : 'students'}`}
+    </Button>}
+    {failed.length > 0 && <details><summary>Invitations to review</summary><ul className="import-errors">
+      {failed.map(c => <li key={c.idCardNo}><b>{c.name}</b>{c.error}</li>)}
+    </ul></details>}
+  </section>;
+}
+
 function ImportSheet({ type, close, onDone }: { type: 'students' | 'staff'; close: () => void; onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<{ row: number; message: string }[]>([]);
   const [result, setResult] = useState<ImportResult | null>(null);
   const tpl = useAction();
   const [busy, setBusy] = useState(false);
+  const [mailing, setMailing] = useState(false);
   const [error, setError] = useState('');
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -1337,7 +1395,7 @@ function ImportSheet({ type, close, onDone }: { type: 'students' | 'staff'; clos
     }
   };
   return (
-    <Sheet title={type === 'students' ? 'Add students from Excel' : 'Add staff from Excel'} onClose={close} size="md">
+    <Sheet title={type === 'students' ? 'Add students from Excel' : 'Add staff from Excel'} onClose={() => { if (!mailing) close(); }} size="md">
       {result ? (
         <div className="stack">
           <p className="import-done"><Icon name="check" size={20} />
@@ -1345,7 +1403,10 @@ function ImportSheet({ type, close, onDone }: { type: 'students' | 'staff'; clos
               ? `${plural(result.created, 'student')} added${result.updated ? `, ${result.updated} updated` : ''}.${result.newHostels?.length ? ` New hostels: ${result.newHostels.join(', ')}.` : ''}`
               : `${plural(result.created, 'account')} created.`}
           </p>
-          {!!result.codes?.length && <CodeList codes={result.codes} />}
+          {!!result.codes?.length && <>
+            <ImportInvitations codes={result.codes} onBusy={setMailing} />
+            <CodeList codes={result.codes} />
+          </>}
           {result.accounts && result.accounts.length > 0 && (
             <>
               <p className="muted">Temporary passwords. Share each one privately; it is shown only now. They choose their own at first sign-in.</p>
@@ -1354,7 +1415,7 @@ function ImportSheet({ type, close, onDone }: { type: 'students' | 'staff'; clos
               </table>
             </>
           )}
-          <Button tone="primary" block onClick={close}>Done</Button>
+          <Button tone="primary" block disabled={mailing} onClick={close}>Done</Button>
         </div>
       ) : (
         <form className="stack" onSubmit={send}>

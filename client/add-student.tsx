@@ -2,7 +2,7 @@ import type { FormEvent } from 'react';
 import { api, type Hostel } from './api';
 import { useFormAction } from './lib';
 import { Sheet, Field, ErrorNote, Button } from './ui';
-export type ClaimCode = { idCardNo: string; name: string; code: string; expires: string };
+export type ClaimCode = { idCardNo: string; name: string; code: string; expires: string; hasEmail?: boolean };
 
 export function OfficeStudentForm({ hostels, close, done, endpoint="/admin/students" }: { hostels: Hostel[]; endpoint?:string; close: () => void; done: (codes: ClaimCode[]) => void }) {
   const { submit, error, busy } = useFormAction();
