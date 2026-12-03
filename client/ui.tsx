@@ -414,11 +414,23 @@ export function usePaymentInfo() {
   return info;
 }
 
-async function upiIdFromQr(photo: Blob, scannerId: string) {
-  const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
-  if (!document.getElementById(scannerId)) return '';
-  const reader = new Html5Qrcode(scannerId, { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose: false });
-  const text = await reader.scanFile(new File([photo], 'payment-qr', { type: photo.type }), false);
+async function upiIdFromQr(imageUrl: string) {
+  const image = new Image();
+  image.src = imageUrl;
+  await image.decode();
+  const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return '';
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  const { default: decode } = await import('jsqr');
+  const text = decode(pixels.data, pixels.width, pixels.height)?.data;
+  if (!text) return '';
   const link = new URL(text.trim());
   if (link.protocol !== 'upi:' || link.hostname !== 'pay') return '';
   const id = link.searchParams.get('pa')?.trim() || '';
@@ -428,7 +440,6 @@ async function upiIdFromQr(photo: Blob, scannerId: string) {
 /** Show the workspace payment QR, recipient ID and payment action. */
 export function UpiQr({ amount, note, size = 200, showButton, hint }: { amount: number; note?: string; size?: number; showButton?: boolean; hint?: string }) {
   const info = usePaymentInfo();
-  const scanId = useId();
   const [img, setImg] = useState('');
   const [qrId, setQrId] = useState('');
   useEffect(() => {
@@ -440,19 +451,18 @@ export function UpiQr({ amount, note, size = 200, showButton, hint }: { amount: 
       url = URL.createObjectURL(photo);
       setImg(url);
       if (!info.upi_id) {
-        const id = await upiIdFromQr(photo, scanId);
+        const id = await upiIdFromQr(url);
         if (live) setQrId(id);
       }
     }).catch(() => {});
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [info?.has_upi_qr, info?.upi_id, scanId]);
+  }, [info?.has_upi_qr, info?.upi_id]);
   if (!info) return null;
   const recipient = info.upi_id || qrId;
   if (!info.has_upi_qr && !recipient) return <p className="muted small">UPI is not set up yet. Take cash, or ask the admin to add the UPI QR.</p>;
   const link = recipient ? `upi://pay?pa=${encodeURIComponent(recipient)}&pn=${encodeURIComponent(info.upi_name || 'Everjoy Lawndry')}&am=${amount}&cu=INR${note ? `&tn=${encodeURIComponent(note)}` : ''}` : '';
   return (
     <div className="upi-qr">
-      {info.has_upi_qr && !info.upi_id && <div id={scanId} aria-hidden="true" style={{ position: 'fixed', left: -10000, width: 360 }} />}
       {info.has_upi_qr
         ? (img ? <img className="qr-img" src={img} width={size} height={size} alt="UPI QR code of the laundry" /> : <div className="qr-img" style={{ width: size, height: size }} />)
         : <QrImage text={link} size={size} dark="#111111" alt="UPI QR code of the laundry" />}
