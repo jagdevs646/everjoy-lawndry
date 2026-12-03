@@ -49,10 +49,13 @@ export async function overviewVolumes(places:Workspace[], now:Date) {
   };
 }
 
+type MoneySums = Record<'billed' | 'collected' | 'cash' | 'upi' | 'retained'
+  | 'due' | 'waived' | 'due_recent' | 'due_mid' | 'due_old', number>;
+
 /** Payments are for orders received in the period, matching the existing register report. */
 export async function moneyReport(from:string, to:string, now=new Date()) {
   const cutoff = (days:number) => new Date(now.getTime()-days*DAY).toISOString();
-  const row = await db.get<Record<string, number>>(`SELECT
+  const row = await db.get<MoneySums & { order_count: number; weight: number }>(`SELECT
     COALESCE(SUM(CASE WHEN status!='CANCELLED' OR payment_status='PAID' THEN amount ELSE 0 END),0) AS billed,
     COALESCE(SUM(CASE WHEN payment_status='PAID' THEN amount ELSE 0 END),0) AS collected,
     COALESCE(SUM(CASE WHEN payment_status='PAID' AND paid_method='CASH' THEN amount ELSE 0 END),0) AS cash,
@@ -68,7 +71,8 @@ export async function moneyReport(from:string, to:string, now=new Date()) {
     FROM orders WHERE day_key BETWEEN ? AND ?`, [cutoff(8),cutoff(8),cutoff(31),cutoff(31),from,to]);
   const {order_count, weight, ...sums} = row!;
   const revenue = sums.billed - sums.retained;
-  return {...Object.fromEntries(Object.entries(sums).map(([key,value])=>[key,round2(value)])),
+  const totals = Object.fromEntries(Object.entries(sums).map(([key,value])=>[key,round2(value)])) as MoneySums;
+  return {...totals,
     average_order:ratio(revenue,order_count), per_kg:ratio(revenue,weight)};
 }
 

@@ -755,10 +755,10 @@ function Notices({ retail }: { retail:boolean }) {
   const del = useAction();
   const post = async (e: FormEvent) => {
     e.preventDefault();
-    if (await submit(() => api('/admin/announcements', { body: f }), f.notify ? 'Notice posted and sent to students' : 'Notice posted')) { setF({ title: '', body: '', hostelId: '', expiresOn: '', notify: true }); void list.reload(); }
+    if (await submit(() => api('/admin/announcements', { body: f }), f.notify ? 'Notice posted and notification queued' : 'Notice posted')) { setF({ title: '', body: '', hostelId: '', expiresOn: '', notify: true }); void list.reload(); }
   };
   const remove = async (a: Announcement) => {
-    if (!window.confirm(`Remove “${a.title}”? Students will no longer see it.`)) return;
+    if (!window.confirm(`Remove “${a.title}”? The selected audience will no longer see it.`)) return;
     if (await del.run(() => api(`/admin/announcements/${a.id}`, { method: 'DELETE' }), 'Notice removed') !== undefined) void list.reload();
   };
   return (
@@ -772,12 +772,17 @@ function Notices({ retail }: { retail:boolean }) {
           <Field label="Hide after (optional)"><input type="date" value={f.expiresOn} min={todayKey()} onChange={e => setF({ ...f, expiresOn: e.target.value })} /></Field>
         </div>
         <Switch checked={f.notify} onChange={notify => setF({ ...f, notify })} label="Also send as a notification" hint="Shows on the bell icon for people in this workspace" />
+        <div className="ad-card notice-preview">
+          <b>Audience</b>
+          <p>{retail ? 'All customers in this workspace' : f.hostelId ? hostels.data?.hostels.find(h => String(h.id) === f.hostelId)?.name ?? 'Selected hostel' : 'All students in this workspace'}</p>
+          <small>{f.notify ? 'Notice and in-app notification' : 'Notice only'} · {f.expiresOn ? `Hides after ${f.expiresOn}` : 'No expiry'}</small>
+        </div>
         {error && <ErrorNote error={error} />}
         <Button tone="primary" busy={busy} icon="megaphone" disabled={f.title.trim().length < 3 || f.body.trim().length < 3}>Post notice</Button>
       </form>
       <section className="stack">
         <h2 className="sub">Showing to {retail?'customers':'students'}</h2>
-        {!list.data ? <Loading /> : !list.data.rows.length ? <Empty icon="megaphone" title="No notices">Post holidays, closures or timing changes here.</Empty> : list.data.rows.map(a => (
+        {list.error ? <ErrorNote error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : !list.data.rows.length ? <Empty icon="megaphone" title="No notices">Post holidays, closures or timing changes here.</Empty> : list.data.rows.map(a => (
           <article key={a.id} className={`ad-card notice-item${a.expired ? ' expired' : ''}`}>
             <div className="row-between"><b>{a.title}</b><Button size="sm" tone="plain" icon="x" onClick={() => remove(a)} aria-label={`Remove ${a.title}`} /></div>
             <p>{a.body}</p>
@@ -821,7 +826,7 @@ function Reports({ retail, place }: { retail:boolean; place: Place }) {
         <Segmented label="Period" value={presets.find(p => p.from === r.from && p.to === r.to)?.key ?? ''} onChange={k => { const p = presets.find(x => x.key === k)!; setR({ from: p.from, to: p.to }); }} options={presets.map(p => ({ value: p.key, label: p.label }))} />
         <label>From <input type="date" value={r.from} onChange={e => setR({ ...r, from: e.target.value })} /></label>
         <label>To <input type="date" value={r.to} onChange={e => setR({ ...r, to: e.target.value })} /></label>
-        <Button tone="primary" icon="download" busy={busy} onClick={() => run(() => download(`/admin/export?from=${r.from}&to=${r.to}`, 'everjoy-register.xlsx'), 'Excel file downloaded')}>Download register (Excel)</Button>
+        <Button tone="primary" icon="download" busy={busy} disabled={!r.from || !r.to || r.from > r.to} onClick={() => run(() => download(`/admin/export?${new URLSearchParams({ ...r, ...(section === 'money' ? { summary: 'money' } : {}) })}`, 'everjoy-register.xlsx'), 'Excel file downloaded')}>{section === 'money' ? 'Download money report (Excel)' : 'Download register (Excel)'}</Button>
       </div>
       <Segmented label="Report section" value={section} onChange={next => { setSection(next); replaceOfficeFilters({ ...r, section: next }); }}
         options={[{ value: 'laundry', label: 'Laundry' }, { value: 'money', label: 'Money' }]} />
