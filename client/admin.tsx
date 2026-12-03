@@ -885,12 +885,17 @@ function Settings({ retail }: { retail:boolean }) {
             </section>
             </>}<section className="ad-card settings-group">
               <h2>{retail?'Customer confirmation':'Student confirmation (two-sided register)'}</h2>
-              <p className="muted small">Like signing the paper register, without paper: a pop-up on the student's app shows what they confirm and a 6-digit code that changes every 30 seconds. The student reads it out and staff type it in. Each confirmation keeps the exact sentence, the time, who was at the counter and a tamper-proof fingerprint.</p>
-              <Switch checked={draft.sign_dropoff} onChange={v => setDraft({ ...draft, sign_dropoff: v })} label="Student confirms every drop-off with a code"
-                hint="After staff take an order, the student's app shows the code. “Something is wrong” on the pop-up opens a complaint." />
-              <Switch checked={draft.sign_pickup} onChange={v => setDraft({ ...draft, sign_pickup: v })} label="No hand-over without the student's code"
-                hint="After counting the clothes back, staff press Hand over and type the code from the student's phone. Walk-ins (no app) are handed over at the counter. Only the admin can skip the code, with a written reason." />
+              <p className="muted small">The app shows a six-digit code that staff type at the counter. Each confirmation records the statement, time and staff member.</p>
+              <Switch checked={draft.sign_dropoff} onChange={v => setDraft({ ...draft, sign_dropoff: v })} label={retail?'Registered customer confirms drop-off with a code':'Student confirms every drop-off with a code'}
+                hint="The account holder reads the code from their phone. They can report a problem on the same screen."  />
+              <Switch checked={draft.sign_pickup} onChange={v => setDraft({ ...draft, sign_pickup: v })} label={retail?'Ask registered customers for a pickup code':'No hand-over without the student’s code'}
+                hint={retail ? "Staff confirm pickup for unregistered customers at the counter." : "Staff enter the code after counting the clothes back."} />
             </section>
+            {retail && <section className="ad-card settings-group">
+              <h2>Customer sign-in</h2>
+              <Switch checked={draft.student_email_otp} onChange={v=>setDraft({...draft,student_email_otp:v})}
+                label="Email codes for new accounts and devices"/>
+            </section>}
             <section className="ad-card settings-group">
               <h2>Express</h2>
               <Switch checked={draft.express_enabled} onChange={v => setDraft({ ...draft, express_enabled: v })} label="Offer express service" hint="Ready sooner for a fixed fee" />
