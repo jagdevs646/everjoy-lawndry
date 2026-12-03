@@ -13,6 +13,10 @@ import { orderForSign, recordSignoff, resetDropoff, statementFor, type Origin, t
 export const settingsSchema = z.object({
   max_kg_per_order: z.coerce.number().min(0.5).max(50),           // free washing limit per order (valid hostelers)
   max_active_orders: z.coerce.number().int().min(0).max(20),        // 0 = no limit
+  student_cooldown: z.object({
+    duration: z.number().int().nonnegative(),
+    unit: z.enum(['HOURS', 'DAYS']),
+  }).refine(({ duration, unit }) => duration * (unit === 'DAYS' ? 24 : 1) <= 876000, 'Enter a cooldown of up to 100 years.'),
   monthly_order_limit: z.coerce.number().int().min(0).max(100),     // 0 = no limit (free washing orders)
   monthly_kg_limit: z.coerce.number().min(0).max(500),              // 0 = no limit (free washing kg)
   allow_paid_extra: z.boolean(),                                    // over a free limit: let staff charge instead of refusing
@@ -98,6 +102,7 @@ export type Settings = z.infer<typeof settingsSchema>;
 export const defaultSettings: Settings = {
   max_kg_per_order: 7,
   max_active_orders: 2,
+  student_cooldown: { duration: 0, unit: 'HOURS' },
   monthly_order_limit: 0,
   monthly_kg_limit: 0,
   allow_paid_extra: true,
@@ -200,7 +205,7 @@ const serviceFields = 'id,name,unit,rate,hosteler_rate,uses_allowance,active,sor
 function decodeService(row:StoredService):Service { return {...row,garment_rates:JSON.parse(row.garment_rates)}; }
 
 export async function listServices(includeHidden = false) {
-  const rows = await db.all<StoredService>(`SELECT ${serviceFields} FROM services ${includeHidden ? '' : 'WHERE active = 1'} ORDER BY active DESC,sort,id`);
+  const rows = await db.all<StoredService>(`SELECT ${serviceFields} FROM services WHERE deleted_at IS NULL ${includeHidden ? '' : 'AND active = 1'} ORDER BY active DESC,sort,id`);
   return rows.map(decodeService);
 }
 export async function getService(id?: number | null): Promise<Service> {
@@ -463,6 +468,7 @@ export const orderInput = z.object({
   express: z.boolean().optional(),
   service: z.enum(['REGULAR', 'EXPRESS']).optional(),   // older clients: EXPRESS = express
   acceptExtra: z.boolean().default(false),               // staff chose "charge for the extra kg"
+  cooldownOverrideUntil: z.iso.datetime().optional(),
   note: z.string().trim().max(200).optional().default(''),
   tagNo: z.string().trim().max(60).optional().default(''), // basket card no. written on the physical card
 });
@@ -483,6 +489,27 @@ export async function studentForOrder(studentId: number): Promise<StudentRow> {
     FROM users u JOIN students st ON st.user_id = u.id JOIN hostels h ON h.id = st.hostel_id WHERE u.id = ?`, [studentId]);
   if (!s) throw new HttpError(404, 'Student not found.');
   return s;
+}
+
+/** The latest completed handover starts the current campus cooldown. */
+export async function studentCooldownUntil(studentId: number, settings: Settings) {
+  const { duration, unit } = settings.student_cooldown;
+  if (!duration || currentWorkspace().kind !== 'CAMPUS') return null;
+  const pickup = await db.get<{ delivered_at: string }>(`SELECT delivered_at FROM orders
+    WHERE student_id = ? AND status = 'DELIVERED' AND delivered_at IS NOT NULL ORDER BY delivered_at DESC LIMIT 1`, [studentId]);
+  if (!pickup) return null;
+  const until = Date.parse(pickup.delivered_at) + duration * (unit === 'DAYS' ? 86400_000 : 3600_000);
+  return until > Date.now() ? new Date(until).toISOString() : null;
+}
+
+export async function checkStudentCooldown(input: OrderInput | { studentId: number; cooldownOverrideUntil?: string }, settings: Settings, kind: string) {
+  const until = kind === 'WALKIN' ? null : await studentCooldownUntil(Number(input.studentId), settings);
+  if (until && until !== input.cooldownOverrideUntil) {
+    const date = new Date(until).toLocaleString('en-IN', { timeZone: currentWorkspace().timezone, dateStyle: 'medium', timeStyle: 'short' });
+    throw new HttpError(409, `Student cooldown is active until ${date} (campus time). Confirm the exception to take this order.`,
+      { code: 'STUDENT_COOLDOWN', cooldown_until: until, timezone: currentWorkspace().timezone });
+  }
+  return until;
 }
 
 /** A current hosteler gets the hostel prices and the free washing allowance. */
@@ -515,7 +542,7 @@ export function planStatus(s: { kind: string; valid_until: string | null; valid_
 export type PriceSnapshot = { hosteler: boolean; rate: number | null; unit: 'KG' | 'PIECE' | null };
 
 export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: PriceSnapshot, invoice?: {
-  settings: Settings; student: StudentRow; service: Service; usage: Awaited<ReturnType<typeof monthUsage>>; withinUsed: number; cardChecked: boolean;
+  settings: Settings; student: StudentRow; service: Service; usage: Awaited<ReturnType<typeof monthUsage>>; withinUsed: number; cardChecked: boolean; cooldownUntil: string | null;
 }) {
   const input = orderInput.parse(raw);
   const s = invoice?.settings ?? await getSettings();
@@ -524,6 +551,7 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
   if (student.status === 'PENDING') throw new HttpError(409, `${student.name}'s registration is not approved yet. Verify the ID card and approve first.`);
   if (!student.active) throw new HttpError(409, `${student.name}'s account is switched off (removed from the hostel list). The admin can restore it under Students → Left hostel.`);
   if (student.status !== 'ACTIVE') throw new HttpError(409, `${student.name}'s account is ${student.status.toLowerCase()}. Orders cannot be taken.`);
+  const cooldownUntil = excludeOrderId ? null : invoice ? invoice.cooldownUntil : await checkStudentCooldown(input, s, student.kind);
   const current = invoice?.service ?? await getService(input.serviceId);
   // A correction keeps the order's own service even if the admin has hidden it since.
   if (!current.active && !excludeOrderId) throw new HttpError(422, `${current.name} is not offered right now.`);
@@ -604,6 +632,7 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
     breakdown: { service: base, extra: extraCharge, express: expressFee },
     charge_note: notes.join('; ') || null,
     expected_at: expectedAt,
+    cooldown_override_until: cooldownUntil,
     usage_after: {
       orders: usage.orders + (within > 0 ? 1 : 0),
       kg: round2(usage.kg + within),
@@ -631,6 +660,7 @@ export async function createOrder(actorId: number, input: OrderInput, requestId?
 type QuoteFields = 'student'|'tag_no'|'weight_kg'|'clothes_count'|'express'|'within_kg'|'extra_kg'|'amount'|'expected_at'|'charge_note'|'plan';
 export type QuotedOrder = Pick<Awaited<ReturnType<typeof quote>>,QuoteFields> & {
   service: {id:number|null;name:string;unit:'KG'|'PIECE'|null;rate:number|null};
+  cooldown_override_until?: string | null;
 };
 
 /** Caller owns the transaction, idempotency check and server-side pricing. */
@@ -641,19 +671,21 @@ export async function persistQuotedOrder(actorId:number, q:QuotedOrder, note:str
   const token = crypto.randomBytes(16).toString('base64url');
   const id = await insertId(`INSERT INTO orders (workspace_id, order_no, student_id, hostel_name, room_no, mobile, weight_kg, clothes_count, service, note,
       within_kg, extra_kg, amount, payment_status, qr_token, request_id, received_by, received_at, day_key, month_key, expected_at, updated_at,
-      service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed, customer_type)
-    VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+      service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed, customer_type, cooldown_override_until)
+    VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
     no, q.student.id, q.student.hostel_name, q.student.room_no, q.student.mobile, q.weight_kg, q.clothes_count, q.express ? 'EXPRESS' : 'REGULAR', note,
     q.within_kg, q.extra_kg, q.amount, q.amount > 0 ? 'DUE' : 'NONE', token, requestId ?? null, actorId, at, dayKey(), monthKey(), q.expected_at, at,
     q.service.id, q.service.name, q.service.unit, q.service.rate, q.charge_note, q.plan.hosteler ? 1 : 0, q.tag_no, codeKey(no), q.tag_no ? codeKey(q.tag_no) : null,
     // Students confirm the drop-off with the code on their phone; walk-in customers have no app.
     settings.sign_dropoff && q.student.kind !== 'WALKIN' ? 1 : 0, currentWorkspace().kind === 'RETAIL' ? 'NON_STUDENT' : 'STUDENT',
+    q.cooldown_override_until ?? null,
   ]).catch((e: unknown) => {
     if (q.tag_no && isUniqueError(e)) throw new HttpError(409, `Card ${q.tag_no} was just given to another basket. Use another card.`, { code: 'CARD_IN_USE' });
     throw e;
   });
   const what = `${q.service.name}, ${q.clothes_count} clothes${q.weight_kg ? `, ${q.weight_kg} kg` : ''}${q.tag_no ? `, card ${q.tag_no}` : ''}`;
   await addEvent(id, 'RECEIVED', what, actorId);
+  if (q.cooldown_override_until) await addEvent(id, 'COOLDOWN_OVERRIDE', 'Accepted during the student cooldown', actorId);
   await notify(q.student.id, `Order ${no} received`, `${what}. Your digital slip is ready — keep it till pickup.${q.amount > 0 ? ` Amount due ₹${q.amount}.` : ''}`, id);
   await logActivity(actorId, 'ORDER_CREATED', 'order', no, `${q.student.id_card_no}, ${what}${q.amount ? `, ₹${q.amount}` : ''}`);
   return { id, order_no: no, duplicate: false };
@@ -729,6 +761,8 @@ export async function deliverOrder(actorId: number, id: number, returnedCount: n
     await db.lockRow('orders', id);
     const { s, o } = await checkHandover(id, returnedCount, note);
     if (s.sign_pickup && !proof) throw new HttpError(409, 'Ask the student for the code on their phone before you hand the clothes over.', { code: 'SIGN_NEEDED' });
+    // Match intake's per-student lock so a new order sees any handover already committed.
+    if (currentWorkspace().kind === 'CAMPUS') await db.lockRow('users', o.student_id);
     const at = nowIso();
     if (o.status !== 'READY') await addEvent(id, 'READY', 'Marked ready at handover', actorId);
     await db.run(`UPDATE orders SET status = 'DELIVERED', ready_at = COALESCE(ready_at, ?), delivered_by = ?, delivered_at = ?, returned_count = ?, updated_at = ? WHERE workspace_id = ${workspaceId()} AND (id = ?)`,

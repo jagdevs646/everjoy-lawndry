@@ -166,6 +166,8 @@ html[data-theme='staff'] h1 { font-stretch: 85%; font-weight: 800; letter-spacin
 .orders-tools .filter-input { flex: 1; }
 .select-all { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--ink-2); font-weight: 600; }
 .select-all input { width: 20px; height: 20px; accent-color: var(--accent); }
+.cooldown-override { min-height: 44px; white-space: normal; }
+.cooldown-override input { flex: none; }
 .bulk-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 25; width: min(94vw, 760px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius); background: #15181B; border: 1px solid var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
 .bulk-bar > span { font-weight: 800; margin-right: auto; }
 

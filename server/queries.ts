@@ -8,7 +8,7 @@ import { signoffsFor } from './signoff.js';
    The late flag takes one `?` (the current time), bound before any WHERE params. */
 const ORDER_COLS = `o.id, o.order_no, o.student_id, o.hostel_name, o.room_no, o.mobile, o.weight_kg, o.clothes_count, o.service, o.note,
   o.status, o.within_kg, o.extra_kg, o.amount, o.payment_status, o.paid_method, o.paid_ref, o.paid_at, o.received_at, o.day_key,
-  o.expected_at, o.ready_at, o.delivered_at, o.returned_count, o.cancel_reason,
+  o.expected_at, o.ready_at, o.delivered_at, o.returned_count, o.cancel_reason, o.cooldown_override_until,
   o.service_id, o.service_name, o.unit, o.rate, o.charge_note, o.customer_type, o.intake_mode, o.subtotal, o.express_fee, o.gst_rate, o.gst_amount,
   CASE WHEN u.account_type='GUEST' THEN 'WALKIN' WHEN u.account_type='CUSTOMER' THEN 'CUSTOMER' ELSE st.kind END AS customer_kind, o.tag_no, u.photo AS student_photo,
   o.dropoff_ack, o.dropoff_ack_at, o.pickup_ack, o.pickup_ack_at, o.dropoff_needed,

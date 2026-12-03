@@ -39,4 +39,15 @@ it('prices a campus basket with one free allowance, one express fee and a garmen
   await agent.put('/api/admin/settings').set('x-ej','1').send({gst_rate:0}).expect(200);
   await post('/ops/quote',{...legacy,serviceId:dry}).expect(426);
   await post('/ops/quote',legacy).expect(200);
+  await agent.delete('/api/admin/services/' + dry).set('x-ej','1').set('x-ej-workspace','2').expect(404);
+  await agent.delete('/api/admin/services/' + dry).set('x-ej','1').expect(200);
+  await agent.delete('/api/admin/services/' + dry).set('x-ej','1').expect(404);
+  for (const path of ['/api/services', '/api/admin/services']) {
+    const { body: catalog } = await agent.get(path).expect(200);
+    expect(catalog.rows.some((item: { id: number }) => item.id === dry)).toBe(false);
+  }
+  await post('/ops/campus/quote', { ...body, acceptExtra:true }).expect(422);
+  const historical = await agent.get('/api/ops/orders/' + saved.body.id).expect(200);
+  expect(historical.body.items[2]).toMatchObject({ service_name:'Test dry clean', garment:'Coat', amount:120 });
+  expect(await make({name:'Test dry clean',unit:'PIECE',rate:75,hosteler_rate:40})).not.toBe(dry);
 });

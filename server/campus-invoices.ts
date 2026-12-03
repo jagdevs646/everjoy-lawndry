@@ -4,7 +4,7 @@ import type { AuthedRequest } from './auth.js';
 import { db } from './db.js';
 import { checkQuotedAmount, invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from './invoices.js';
 import { orderDetail } from './queries.js';
-import { getSettings, listServices, monthUsage, persistQuotedOrder, quote, studentForOrder } from './rules.js';
+import { checkStudentCooldown, getSettings, listServices, monthUsage, persistQuotedOrder, quote, studentForOrder } from './rules.js';
 import { openRequest, orderForSign } from './signoff.js';
 import { handle, HttpError, parse, round2, zId } from './util.js';
 import { currentWorkspace } from './workspace-context.js';
@@ -13,6 +13,7 @@ const campusInput = z.object({
   studentId: zId, items: z.array(invoiceItemInput).min(1).max(30),
   express: z.boolean().default(false), tagNo:z.string().trim().max(60).default(''),
   acceptExtra:z.boolean().default(false), quotedAmount:z.number().finite().nonnegative().optional(), note:z.string().trim().max(200).default(''),
+  cooldownOverrideUntil: z.iso.datetime().optional(),
 });
 type CampusInput = z.output<typeof campusInput>;
 
@@ -21,6 +22,7 @@ async function campusQuote(input:CampusInput) {
     getSettings(),studentForOrder(input.studentId),listServices(),monthUsage(input.studentId),
   ]);
   const items = input.items.map(line=>invoiceItemFor(line,catalog));
+  const cooldownUntil = await checkStudentCooldown(input, settings, student.kind);
   const clothes = items.reduce((n,line)=>n+line.clothes_count,0);
   const weight = round2(items.reduce((n,line)=>n+line.weight_kg,0));
   if (clothes>300 || weight>50) throw new HttpError(422,'An order can contain up to 300 pieces and 50 kg.');
@@ -31,7 +33,7 @@ async function campusQuote(input:CampusInput) {
     const service = catalog.find(row=>row.id===line.serviceId)!;
     try {
       const priced = await quote({ ...input, ...line, weightKg:item.weight_kg },0,undefined,{
-        settings,student,usage,service,withinUsed:within,cardChecked:index>0,
+        settings,student,usage,service,withinUsed:within,cardChecked:index>0,cooldownUntil,
       });
       first ??= priced;
       item.within_kg = priced.within_kg;

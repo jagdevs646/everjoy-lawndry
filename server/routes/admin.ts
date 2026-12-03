@@ -325,6 +325,8 @@ router.get('/admin/export', handle(async (req, res) => {
     'Received By': o.received_by_name,
     'Ready At': t(o.ready_at),
     'Delivered At': t(o.delivered_at),
+    'Taken During Cooldown': o.cooldown_override_until ? 'Yes' : '',
+    'Cooldown Until': t(o.cooldown_override_until),
     'Clothes Returned': o.returned_count ?? '',
     'Delivered By': o.delivered_by_name ?? '',
     'Student Confirmed Drop-off': ackText(o.dropoff_ack, o.dropoff_ack_at),
@@ -441,7 +443,7 @@ router.get('/services', handle(async (req, res) => {
 router.get('/admin/services', handle(async (_req, res) => res.json({ rows: await listServices(true) })));
 router.post('/admin/services', handle(async (req, res) => {
   const b = parse(serviceSchema, req.body);
-  if (await db.get('SELECT 1 AS ok FROM services WHERE lower(name) = lower(?)', [b.name])) throw new HttpError(409, 'A service with this name already exists.');
+  if (await db.get('SELECT 1 AS ok FROM services WHERE deleted_at IS NULL AND lower(name) = lower(?)', [b.name])) throw new HttpError(409, 'A service with this name already exists.');
   const id = await insertId(`INSERT INTO services (workspace_id, name, unit, rate, hosteler_rate, uses_allowance, active, sort, garment_rates, created_at) VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?)`,
     [b.name, b.unit, b.rate, b.hosteler_rate, b.uses_allowance ? 1 : 0, b.active ? 1 : 0, b.sort, JSON.stringify(b.garment_rates), nowIso()]);
   await logActivity(actor(req).id, 'SERVICE_ADDED', 'service', id, `${b.name}: ₹${b.rate}/${b.unit === 'KG' ? 'kg' : 'piece'}, hostelers ₹${b.hosteler_rate}`);
@@ -449,15 +451,28 @@ router.post('/admin/services', handle(async (req, res) => {
 }));
 router.patch('/admin/services/:id', handle(async (req, res) => {
   const id = parse(zId, req.params.id);
-  const before = await db.get<Row>('SELECT * FROM services WHERE id = ?', [id]);
+  const before = await db.get<Row>('SELECT * FROM services WHERE id = ? AND deleted_at IS NULL', [id]);
   if (!before) throw new HttpError(404, 'Service not found.');
   const b = parse(serviceSchema, { ...before, garment_rates: JSON.parse(String(before.garment_rates)), uses_allowance: !!before.uses_allowance, active: !!before.active, ...(req.body as object) });
-  if (await db.get('SELECT 1 AS ok FROM services WHERE lower(name) = lower(?) AND id != ?', [b.name, id])) throw new HttpError(409, 'A service with this name already exists.');
+  if (await db.get('SELECT 1 AS ok FROM services WHERE deleted_at IS NULL AND lower(name) = lower(?) AND id != ?', [b.name, id])) throw new HttpError(409, 'A service with this name already exists.');
   if (!b.active && before.active && Number((await db.get<{ c: number }>('SELECT COUNT(*) AS c FROM services WHERE active = 1'))!.c) <= 1) throw new HttpError(400, 'Keep at least one service offered.');
-  await db.run(`UPDATE services SET name = ?, unit = ?, rate = ?, hosteler_rate = ?, uses_allowance = ?, active = ?, sort = ?, garment_rates = ? WHERE workspace_id = ${workspaceId()} AND (id = ?)`,
+  const updated = await db.run(`UPDATE services SET name = ?, unit = ?, rate = ?, hosteler_rate = ?, uses_allowance = ?, active = ?, sort = ?, garment_rates = ? WHERE workspace_id = ${workspaceId()} AND id = ? AND deleted_at IS NULL`,
     [b.name, b.unit, b.rate, b.hosteler_rate, b.uses_allowance ? 1 : 0, b.active ? 1 : 0, b.sort, JSON.stringify(b.garment_rates), id]);
+  if (!updated.changes) throw new HttpError(404, 'Service not found.');
   await logActivity(actor(req).id, 'SERVICE_UPDATED', 'service', id,
     `${before.name} → ${b.name}: ₹${before.rate}→₹${b.rate}, hostelers ₹${before.hosteler_rate}→₹${b.hosteler_rate}${b.active ? '' : ', hidden'}`);
+  res.json({ ok: true });
+}));
+
+router.delete('/admin/services/:id', handle(async (req, res) => {
+  const id = parse(zId, req.params.id);
+  await db.tx(async () => {
+    // Invoices and legacy corrections depend on the original catalog row.
+    const result = await db.run(`UPDATE services SET deleted_at = ?, active = 0
+      WHERE workspace_id = ${workspaceId()} AND id = ? AND deleted_at IS NULL RETURNING name`, [nowIso(), id]);
+    if (!result.rows.length) throw new HttpError(404, 'Service not found.');
+    await logActivity(actor(req).id, 'SERVICE_DELETED', 'service', id, String(result.rows[0].name));
+  });
   res.json({ ok: true });
 }));
 
@@ -1008,7 +1023,8 @@ router.post('/admin/students/leave', handle(async (req, res) => {
   const blocked: string[] = [];
   let changed = 0;
   await db.tx(async () => {
-    for (const id of b.ids) {
+    for (const id of [...new Set(b.ids)].sort((a, b) => a - b)) {
+      await db.lockRow('users', id);
       const s = await db.get<{ name: string; id_card_no: string; left_at: string | null }>('SELECT u.name, st.id_card_no, st.left_at FROM students st JOIN users u ON u.id = st.user_id WHERE st.user_id = ?', [id]);
       if (!s || s.left_at) continue;
       const busy = await db.get<{ c: number }>(`SELECT COUNT(*) AS c FROM orders WHERE student_id = ? AND (status IN ('RECEIVED','WASHING','READY') OR payment_status = 'DUE')`, [id]);
@@ -1024,11 +1040,39 @@ router.post('/admin/students/leave', handle(async (req, res) => {
 
 router.post('/admin/students/:id/restore', handle(async (req, res) => {
   const id = parse(zId, req.params.id);
-  const s = await db.get<{ id_card_no: string; left_at: string | null }>('SELECT id_card_no, left_at FROM students WHERE user_id = ?', [id]);
-  if (!s) throw new HttpError(404, 'Student not found.');
-  if (!s.left_at) throw new HttpError(409, 'This student is on the list already.');
-  await db.run(`UPDATE students SET left_at = NULL WHERE workspace_id = ${workspaceId()} AND (user_id = ?)`, [id]);
-  await db.run(`UPDATE users SET active = 1 WHERE id IN (SELECT id FROM users) AND (id = ?)`, [id]);
-  await logActivity(actor(req).id, 'STUDENT_RESTORED', 'student', s.id_card_no);
+  await db.tx(async () => {
+    await db.lockRow('users', id);
+    const s = await db.get<{ id_card_no: string; left_at: string | null }>('SELECT id_card_no, left_at FROM students WHERE user_id = ?', [id]);
+    if (!s) throw new HttpError(404, 'Student not found.');
+    if (!s.left_at) throw new HttpError(409, 'This student is on the list already.');
+    await db.run(`UPDATE students SET left_at = NULL WHERE workspace_id = ${workspaceId()} AND user_id = ?`, [id]);
+    await db.run(`UPDATE users SET active = 1 WHERE workspace_id = ${workspaceId()} AND id = ?`, [id]);
+    await logActivity(actor(req).id, 'STUDENT_RESTORED', 'student', s.id_card_no);
+  });
+  res.json({ ok: true });
+}));
+
+router.delete('/admin/students/:id', handle(async (req, res) => {
+  const id = parse(zId, req.params.id);
+  await db.tx(async () => {
+    await db.lockRow('users', id);
+    const student = await db.get<{ left_at: string | null; photo: string | null }>(`SELECT s.left_at, u.photo FROM students s
+      JOIN users u ON u.id = s.user_id WHERE s.user_id = ? AND s.kind != 'WALKIN'`, [id]);
+    if (!student) throw new HttpError(404, 'Student not found.');
+    if (!student.left_at) throw new HttpError(409, 'Move this student to Left hostel before deleting the profile.');
+    if (await db.get(`SELECT id FROM orders WHERE student_id = ? AND (status IN ('RECEIVED','WASHING','READY') OR payment_status = 'DUE')`, [id]))
+      throw new HttpError(409, 'Resolve the student’s open orders and balances first.');
+    const wid = workspaceId();
+    await db.run(`DELETE FROM students WHERE workspace_id = ${wid} AND user_id = ?`, [id]);
+    await db.run(`DELETE FROM login_challenges WHERE workspace_id = ${wid} AND user_id = ?`, [id]);
+    await db.run(`DELETE FROM notifications WHERE workspace_id = ${wid} AND user_id = ?`, [id]);
+    if (student.photo) await db.run(`DELETE FROM files WHERE workspace_id = ${wid} AND name = ?`, [student.photo]);
+    await db.run(`UPDATE orders SET mobile = NULL, room_no = '' WHERE workspace_id = ${wid} AND student_id = ?`, [id]);
+    // Accounting history still references this row. Retain its ID and remove profile and credentials.
+    await db.run(`UPDATE users SET name = 'Deleted student', login_id = NULL, mobile = NULL, photo = NULL, password_hash = '',
+      active = 0, must_change_password = 0, password_expires_at = NULL, token_version = token_version + 1
+      WHERE workspace_id = ${wid} AND id = ?`, [id]);
+    await logActivity(actor(req).id, 'STUDENT_DELETED', 'student', id);
+  });
   res.json({ ok: true });
 }));

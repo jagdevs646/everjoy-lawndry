@@ -149,7 +149,7 @@ function Tab({ to, icon, label, on, badge, alert }: { to: string; icon: IconName
 
 /* --------------------------------------------------------------- counter */
 
-type Quote = InvoiceQuote & { expected_at:string };
+type Quote = InvoiceQuote & { expected_at:string; cooldown_override_until?: string | null };
 /** The server's answer when an order is over a free limit: remove kg, or (if allowed) charge for them. */
 type OverLimit = { lineIndex:number; code: 'OVER_LIMIT'; extra_kg: number; keep_kg: number; can_charge: boolean; extra_charge?: number; rate?: number };
 
@@ -232,6 +232,8 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
   const [note, setNote] = useState('');
   const [tag, setTag] = useState('');
   const [acceptExtra, setAcceptExtra] = useState(false);
+  const [cooldown, setCooldown] = useState(student.cooldown);
+  const [overrideUntil, setOverrideUntil] = useState<string>();
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState('');
   const [over, setOver] = useState<OverLimit | null>(null);
@@ -246,28 +248,50 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
     return service && line.clothesCount>0 && (service.unit!=='KG' || line.weightKg>0) && (!service.garment_rates?.length || !!line.garment);
   });
   const cardNeeded=!!settings?.card_required;
-  const body = () => ({ studentId:student.id,items,express,acceptExtra,tagNo:tag });
+  const cooldownBlocked = !!cooldown && overrideUntil !== cooldown.until;
+  const body = () => ({ studentId:student.id,items,express,acceptExtra,tagNo:tag,cooldownOverrideUntil:overrideUntil });
   const quoteKey=JSON.stringify(body());
   const [pricedKey,setPricedKey]=useState('');
   const [refreshQuote,setRefreshQuote]=useState(0);
+  const showCooldown = (e: ApiError) => {
+    setCooldown({ until: e.details!.cooldown_until, timezone: e.details!.timezone });
+    setOverrideUntil(undefined);
+  };
   useEffect(()=>{
     let current=true;
     setQuote(null); setOver(null); setQuoteError('');
     if(!ready || student.status!=='ACTIVE') return;
     const timer=setTimeout(()=>{
       api<Quote>('/ops/campus/quote',{body:JSON.parse(quoteKey)}).then(r=>{
-        if(current){setQuote(r);setPricedKey(quoteKey);}
+        if(current){
+          setQuote(r);
+          setPricedKey(quoteKey);
+          if (!r.cooldown_override_until) setCooldown(null);
+        }
       }).catch((e:ApiError)=>{
         if(!current) return;
+        if (e.details?.code === 'STUDENT_COOLDOWN') { showCooldown(e); return; }
         if(e.details?.code==='OVER_LIMIT') setOver(e.details as OverLimit);
         setQuoteError(e.message);
       });
     },250);
     return ()=>{current=false;clearTimeout(timer);};
   },[quoteKey,ready,student.status,refreshQuote]);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = window.setInterval(() => {
+      if (Date.parse(cooldown.until) > Date.now()) return;
+      window.clearInterval(timer);
+      setCooldown(null);
+      setOverrideUntil(undefined);
+      setRefreshQuote(n => n + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
 
   const take = async (e: FormEvent) => {
     e.preventDefault();
+    if (cooldownBlocked || !quote || pricedKey !== quoteKey || !!quoteError || (cardNeeded && !tag)) return;
     const o = await submit(async () => {
       try {
         return await api<Order>('/ops/campus/orders', { body: { ...body(), note, quotedAmount:quote?.amount, requestId: rid.current } });
@@ -275,6 +299,10 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
         if (e instanceof ApiError && e.details?.code==='PRICE_CHANGED') {
           setQuote(null);
           setRefreshQuote(n=>n+1);
+        }
+        if (e instanceof ApiError && e.details?.code === 'STUDENT_COOLDOWN') {
+          setQuote(null);
+          showCooldown(e);
         }
         throw e;
       }
@@ -304,6 +332,18 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
           {student.open.map(o => <li key={o.id}><button type="button" onClick={() => openOrder(o.id)}><b>{o.tag_no ?? o.order_no}</b><span>{o.service_name ? `${o.service_name}, ` : ''}{o.clothes_count} clothes</span><StatusPill status={o.status} /></button></li>)}
         </ul>
       )}
+      {cooldown && <div className="approve-box">
+        <p role="status"><b>Student cooldown</b> · Next drop-off from {new Date(cooldown.until).toLocaleString('en-IN', {
+          timeZone: cooldown.timezone, dateStyle: 'medium', timeStyle: 'short',
+        })} (campus time).</p>
+        <label className="select-all cooldown-override">
+          <input type="checkbox" checked={!cooldownBlocked} onChange={e => {
+            setOverrideUntil(e.target.checked ? cooldown.until : undefined);
+            setError('');
+          }} />
+          Accept this order during cooldown
+        </label>
+      </div>}
 
       {blocked ? (
         student.status === 'PENDING' ? (
@@ -314,7 +354,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
             <Button block type="button" onClick={() => openStudent(student.id)}>Reject or edit</Button>
           </div>
         ) : <ErrorNote error={`This account is ${student.status.toLowerCase()}${student.review_note ? `: ${student.review_note}` : ''}. Orders cannot be taken.`} />
-      ) : (
+      ) : !services.length ? <ErrorNote error="No services are available in this workspace." /> : (
         <>
           <div className="of-cols">
           <div className="of-fields">
@@ -360,7 +400,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
             </>
           )}
           {error && <ErrorNote error={error} />}
-          <Button tone="primary" size="lg" block busy={busy} disabled={!quote || pricedKey!==quoteKey || !!quoteError || (cardNeeded && !tag)}>Take order{tag ? ` on card ${tag}` : ''}: {c || 0} clothes{w ? `, ${kg(w)}` : ''}</Button>
+          <Button tone="primary" size="lg" block busy={busy} disabled={cooldownBlocked || !quote || pricedKey!==quoteKey || !!quoteError || (cardNeeded && !tag)}>Take order{tag ? ` on card ${tag}` : ''}: {c || 0} clothes{w ? `, ${kg(w)}` : ''}</Button>
           </div>
           </div>
         </>

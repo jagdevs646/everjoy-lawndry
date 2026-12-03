@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db, insertId, logActivity, notify } from '../db.js';
 import { AuthedRequest, requireRole } from '../auth.js';
-import { addEvent, cancelOrder, cardInUse, checkHandover, checkCard, isUniqueError, nextFreeCard, correctOrder, createOrder, deliverOrder, getOrderRow, getService, getSettings, listServices, monthUsage, orderInput, planStatus, quote, recordPayment, setStatus } from '../rules.js';
+import { addEvent, cancelOrder, cardInUse, checkHandover, checkCard, isUniqueError, nextFreeCard, correctOrder, createOrder, deliverOrder, getOrderRow, getService, getSettings, listServices, monthUsage, orderInput, planStatus, quote, recordPayment, setStatus, studentCooldownUntil } from '../rules.js';
 import { photoUpload, savePhoto } from '../files.js';
 import { checkStudentEmail } from '../otp.js';
 import { COMPLAINT_CATEGORIES } from './student.js';
@@ -111,7 +111,9 @@ async function counterCard(id: number) {
   const open = await db.all(`SELECT id, order_no, status, clothes_count, weight_kg, amount, payment_status, received_at, expected_at, service_name, tag_no FROM orders WHERE student_id = ? AND status IN ('RECEIVED','WASHING','READY') ORDER BY id`, [id]);
   const profile = await studentProfile(id);
   const usage = await monthUsage(id);
-  return { ...profile, plan: planStatus({ kind: String(profile.kind), valid_until: (profile.valid_until as string | null) ?? null, valid_from: (profile.valid_from as string | null) ?? null }), usage, open };
+  const until = profile.active && profile.status === 'ACTIVE' ? await studentCooldownUntil(id, await getSettings()) : null;
+  const cooldown = until ? { until, timezone: currentWorkspace().timezone } : null;
+  return { ...profile, cooldown, plan: planStatus({ kind: String(profile.kind), valid_until: (profile.valid_until as string | null) ?? null, valid_from: (profile.valid_from as string | null) ?? null }), usage, open };
 }
 
 router.get('/ops/students/:id', handle(async (req, res) => {
