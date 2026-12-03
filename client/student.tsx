@@ -16,7 +16,9 @@ type StudentHome = {
 type CustomerProfile = Pick<Student,'id'|'name'|'mobile'|'photo'|'email'|'email_verified_at'> & {
   address: string; status: 'ACTIVE'; account_type:'CUSTOMER';
 };
-type CustomerHome = Omit<StudentHome,'profile'|'usage'|'plan'|'info'> & {
+type CustomerService = Pick<Service,'id'|'name'|'unit'|'rate'> & { garment_rates?: {name:string;rate:number}[] };
+type CustomerHome = Omit<StudentHome,'profile'|'usage'|'plan'|'info'|'services'> & {
+  services?: CustomerService[];
   profile: CustomerProfile; workspace_name?:string;
   info: Pick<StudentHome['info'], 'counter_hours'|'upi_id'|'upi_name'|'has_upi_qr'|'pay_before_pickup'|'express_enabled'|'express_fee'|'dropoff_from'|'dropoff_to'|'pickup_from'|'pickup_to'>;
 };
@@ -450,7 +452,11 @@ function CustomerPrices({ home }: { home: CustomerHome }) {
   return <section className="customer-prices">
     <h2>Services and prices</h2>
     <table className="price-list"><thead><tr><th>Service</th><th className="num">Rate</th></tr></thead><tbody>
-      {home.services.map(service => <tr key={service.id}><td>{service.name}</td><td className="num">{rupees(service.rate)} / {service.unit === 'KG' ? 'kg' : 'piece'}</td></tr>)}
+      {home.services.flatMap(service => service.garment_rates?.length
+        ? service.garment_rates.map(garment => (
+          <tr key={service.id + ':' + garment.name}><td>{service.name}<small>{garment.name}</small></td><td className="num">{rupees(garment.rate)} / piece</td></tr>
+        ))
+        : [<tr key={service.id}><td>{service.name}</td><td className="num">{rupees(service.rate)} / {service.unit === 'KG' ? 'kg' : 'piece'}</td></tr>])}
     </tbody></table>
     {home.info.express_enabled && <p>Express service adds {rupees(home.info.express_fee)} per order.</p>}
   </section>;
