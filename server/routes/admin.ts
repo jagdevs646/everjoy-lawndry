@@ -310,7 +310,7 @@ router.get('/admin/export', handle(async (req, res) => {
   const t = (v: unknown) => (v ? new Date(String(v)).toLocaleString('en-IN', { timeZone: currentWorkspace().timezone, dateStyle: 'medium', timeStyle: 'short' }) : '');
   const sheet = (rows as Record<string, unknown>[]).reverse().map(o => ({
     'Order No': o.order_no,
-    'Card No': o.tag_no ?? '',
+    'Card No': o.basket_cards ?? o.tag_no ?? '',
     'Date In': t(o.received_at),
     'ID Card No': o.id_card_no ?? '',
     'Name': o.student_name,
@@ -344,7 +344,7 @@ router.get('/admin/export', handle(async (req, res) => {
   const header = Object.keys(sheet[0] ?? { 'Order No': null });
   const orderIds = (rows as {id:number}[]).map(order => order.id);
   const lineItems = !orderIds.length ? [] : await db.all<Row>(`SELECT o.order_no, i.line_no, i.service_name, i.garment, i.unit, i.rate, i.weight_kg,
-    i.clothes_count, i.within_kg, i.extra_kg, i.amount FROM invoice_items i JOIN orders o ON o.id=i.order_id
+    i.clothes_count, i.within_kg, i.extra_kg, i.amount, i.tag_no FROM invoice_items i JOIN orders o ON o.id=i.order_id
     WHERE i.order_id IN (${orderIds.map(() => '?').join(',')}) ORDER BY o.id,i.line_no`,orderIds);
   const sheets: Parameters<typeof writeXlsx>[0] = [
     ...(rows.length ? [{ name: 'Register', header, rows: sheet.map(o => header.map(k => (o as Record<string, unknown>)[k])) }] : []),
@@ -357,8 +357,8 @@ router.get('/admin/export', handle(async (req, res) => {
   ];
   if(lineItems.length) sheets.push({
     name:'Invoice items',
-    header:['Order No','Line','Service','Garment','Unit','Unit rate (₹)','Weight (kg)','Clothes','Within allowance (kg)','Extra kg','Line amount (₹)'],
-    rows:lineItems.map(i=>[i.order_no,i.line_no,i.service_name,i.garment,i.unit,i.rate,i.weight_kg,i.clothes_count,i.within_kg,i.extra_kg,i.amount]),
+    header:['Order No','Line','Service','Garment','Unit','Unit rate (₹)','Weight (kg)','Clothes','Within allowance (kg)','Extra kg','Line amount (₹)','Basket card'],
+    rows:lineItems.map(i=>[i.order_no,i.line_no,i.service_name,i.garment,i.unit,i.rate,i.weight_kg,i.clothes_count,i.within_kg,i.extra_kg,i.amount,i.tag_no]),
   });
   if (r.summary && r.from && r.to) {
     const [money, receipts] = await Promise.all([moneyReport(r.from, r.to), receiptsForDates(await officePlaces(), r.from, r.to)]);

@@ -1,5 +1,5 @@
 import { scopeReads, workspaceId } from './workspace-context.js';
-import { migrateInvoices } from './invoice-migration.js';
+import { migrateInvoiceCards, migrateInvoices } from './invoice-migration.js';
 import { migrateWorkspaces } from './workspace-migration.js';
 /**
  * Database layer with two interchangeable engines:
@@ -252,7 +252,7 @@ class Db {
    * Lock a row for the rest of the transaction so two requests can't act on it at once
    * (e.g. two counters handing over the same slip). SQLite already runs one transaction at a time.
    */
-  async lockRow(table: 'users' | 'orders' | 'complaints', id: number) {
+  async lockRow(table: 'users' | 'orders' | 'complaints' | 'workspaces', id: number) {
     // FOR NO KEY UPDATE: excludes other lockRow callers on the same row, but (unlike FOR UPDATE) does not
     // block the FOR KEY SHARE locks Postgres takes for foreign-key checks, so inserting a complaint,
     // notification or event that references this row from another transaction can't deadlock with it.
@@ -283,6 +283,7 @@ export async function migrate() {
   await migrateLegacySchema();
   await migrateWorkspaces();
   await migrateInvoices();
+  await migrateInvoiceCards();
   await db.driver.script(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_live_workspace_service ON services(workspace_id, lower(name)) WHERE deleted_at IS NULL;
     DROP INDEX IF EXISTS idx_workspace_service;
@@ -499,6 +500,7 @@ export async function migrateLegacySchema() {
     ['orders', 'pickup_ack_at', 'TEXT'],
     ['orders', 'dropoff_needed', 'INTEGER NOT NULL DEFAULT 0'],        // 1 = the student must confirm this drop-off with the code
     ['orders', 'cooldown_override_until', 'TEXT'],
+    ['orders', 'basket_cards', 'TEXT'],
     ['services', 'deleted_at', 'TEXT'],
   ] as const;
   const added = new Set<string>();

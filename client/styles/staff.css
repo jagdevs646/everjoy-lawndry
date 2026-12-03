@@ -76,12 +76,35 @@ html[data-theme='staff'] h1 { font-stretch: 85%; font-weight: 800; letter-spacin
 .how { margin: 8px 0 0; padding-left: 22px; color: var(--muted); display: grid; gap: 6px; }
 
 .order-form { display: grid; gap: 14px; }
+.intake-heading { display: flex; align-items: center; min-height: 44px; }
+.intake-start .counter-find {
+  min-width: 0; display: grid; align-content: start; gap: 12px;
+  padding: clamp(16px, 3vw, 28px); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.intake-start .counter-find h2 { font-size: 1.2rem; }
+.counter-find .find-input { min-height: 48px !important; font-size: 1rem !important; letter-spacing: normal; }
+.counter-find .find-row .btn-lg { min-width: 48px; min-height: 48px; padding-inline: 10px; }
+.intake-student { border: 1px solid var(--line); }
+.order-form .of-fields, .order-form .of-side { display: grid; min-width: 0; gap: 12px; align-content: start; }
+.order-form .of-cols { display: grid; gap: 16px; }
+.intake-options { display: grid; gap: 10px; padding: 12px 0; }
+.intake-checkout { display: grid; gap: 6px; min-width: 0; }
+.intake-checkout > span { font-weight: 700; }
+.intake-checkout > small { color: var(--muted); }
+.intake-checkout > .btn { margin-top: 4px; }
+.handover-baskets { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px 14px; }
+.handover-baskets h3 { font-size: 1rem; }
+.handover-baskets ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.handover-baskets li { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
+.handover-baskets small { color: var(--muted); }
 .who { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px; border-radius: var(--radius); background: var(--surface); }
 .who .student-line { flex: 1 1 260px; }
 .who-actions { display: flex; gap: 6px; }
 .who-usage { color: var(--muted); font-size: .9375rem; }
 .who-open { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .who-open button { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: none; font-size: .875rem; }
+.who-open button b { overflow-wrap: anywhere; }
 .who-open span { color: var(--muted); }
 
 .measure { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -115,6 +138,7 @@ html[data-theme='staff'] h1 { font-stretch: 85%; font-weight: 800; letter-spacin
 .created { justify-items: center; text-align: center; padding-top: 6vh; }
 .created-label { color: var(--ink-2); font-size: 1.125rem; font-weight: 600; }
 .created-no { font-size: clamp(4.5rem, 22vw, 8rem); font-weight: 900; font-stretch: 70%; line-height: .95; color: var(--accent); letter-spacing: -.01em; animation: stamp .35s cubic-bezier(.2,1.4,.4,1); }
+.created-no.multi-basket { max-width: 100%; font-size: clamp(1.75rem, 5vw, 3.5rem); line-height: 1.15; overflow-wrap: anywhere; }
 .created-meta { font-size: 1.125rem; max-width: 34ch; }
 .created-sub { color: var(--muted); margin-bottom: 10px; }
 .created .btn { max-width: 420px; }
@@ -207,6 +231,7 @@ html[data-theme='staff'] h1 { font-stretch: 85%; font-weight: 800; letter-spacin
 .card-box small { color: var(--muted); }
 .card-box.need { border-color: var(--accent); }
 .pick-no.card-no { font-size: 2.6rem; padding: 0 12px; color: var(--accent-text); }
+.pick-no.card-no.multi-basket { max-width: 100%; font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
 .pick-sub { color: var(--muted); font-weight: 700; }
 .or-no .card-no { font-size: 1.1rem; padding: 0 6px; color: var(--accent-text); }
 .or-no small { display: block; font-size: .75rem; color: var(--muted); font-weight: 600; }

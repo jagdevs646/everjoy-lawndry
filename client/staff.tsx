@@ -7,7 +7,7 @@ import { selectedWorkspace, selectWorkspace } from './platform';
 import { CustomersList, RetailCounter } from './retail-counter';
 import { ChangePassword } from './auth';
 import { go, kg, plural, requestId, rupees, toast, useAction, useFormAction, useLoad, useRoute, useScrollTop, when } from './lib';
-import { CardInput, ComplaintsBoard, CounterStudent, HandOver, OpsSettings, OrderSheet, serviceLine, StudentFacts, StudentLine, StudentSheet } from './ops';
+import { ComplaintsBoard, CounterStudent, DefaultBasketCard, HandOver, OpsSettings, OrderSheet, serviceLine, StudentFacts, StudentLine, StudentSheet } from './ops';
 import { CodeEntry, useSignRules } from './signoff';
 import { Avatar, Brand, Button, Empty, ErrorNote, Field, Icon, IconName, Loading, PayPill, Scanner, Segmented, Sheet, isAwaiting, StatusPill, Stepper } from './ui';
 
@@ -159,22 +159,20 @@ function Counter({ settings, services, onCreated, openOrder, openStudent, pendin
   if (created) return <Created o={created} onNext={() => { setCreated(null); setStudent(null); }} onOpen={() => openOrder(created.id)} />;
   return (
     <div className="sf-page counter">
+      <header className="intake-heading"><h1>New order</h1></header>
       {!student ? (
-        <>
-          <h1>New order</h1>
-          <div className="counter-cols">
-            <div className="counter-find"><FindStudent onFound={setStudent} /></div>
+          <div className="counter-cols intake-start">
+            <section className="counter-find">
+              <h2>Find a student</h2>
+              <p className="muted">Scan their Everjoy QR or search by ID card, name or room.</p>
+              <FindStudent onFound={setStudent} />
+            </section>
+            {(pending > 0 || notices.length > 0) &&
             <div className="counter-side">
               {pending > 0 && <button className="sf-callout" onClick={() => go('students')}><Icon name="card" />{plural(pending, 'student')} waiting for approval<Icon name="next" size={18} /></button>}
               {notices.map(n => <p key={n.id} className="sf-notice"><Icon name="megaphone" size={18} /><span><b>{n.title}</b> {n.body}</span></p>)}
-              <ol className="how">
-                <li>Scan or type the student’s ID card no.</li>
-                <li>Weigh the clothes and count the pieces.</li>
-                <li>Take the order. Write the order no. on the bag tag.</li>
-              </ol>
-            </div>
+            </div>}
           </div>
-        </>
       ) : (
         <OrderForm student={student} settings={settings} services={services} onChangeStudent={() => setStudent(null)} onStudent={setStudent}
           onCreated={o => { setCreated(o); onCreated(); }} openOrder={openOrder} openStudent={openStudent} />
@@ -248,6 +246,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
     return service && line.clothesCount>0 && (service.unit!=='KG' || line.weightKg>0) && (!service.garment_rates?.length || !!line.garment);
   });
   const cardNeeded=!!settings?.card_required;
+  const cardMissing = cardNeeded && items.some(line => !line.tagNo?.trim() && !tag);
   const cooldownBlocked = !!cooldown && overrideUntil !== cooldown.until;
   const body = () => ({ studentId:student.id,items,express,acceptExtra,tagNo:tag,cooldownOverrideUntil:overrideUntil });
   const quoteKey=JSON.stringify(body());
@@ -291,7 +290,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
 
   const take = async (e: FormEvent) => {
     e.preventDefault();
-    if (cooldownBlocked || !quote || pricedKey !== quoteKey || !!quoteError || (cardNeeded && !tag)) return;
+    if (cooldownBlocked || !quote || pricedKey !== quoteKey || !!quoteError || cardMissing) return;
     const o = await submit(async () => {
       try {
         return await api<Order>('/ops/campus/orders', { body: { ...body(), note, quotedAmount:quote?.amount, requestId: rid.current } });
@@ -318,7 +317,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
   const walkIn = student.kind === 'WALKIN';
   return (
     <form className="order-form" onSubmit={take}>
-      <div className="who">
+      <div className="who intake-student">
         <StudentLine o={{ student_name: student.name, id_card_no: walkIn ? 'walk-in' : student.id_card_no, hostel_name: walkIn ? student.mobile : student.hostel_name, room_no: walkIn ? '-' : student.room_no, mobile: student.mobile, student_photo: student.photo }} photoSize={56} />
         <div className="who-actions">
           <Button size="sm" type="button" onClick={() => openStudent(student.id)}>Details</Button>
@@ -329,7 +328,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
       {hosteler && <p className="who-usage">This month: {plural(student.usage.orders, 'order')}, {kg(student.usage.kg)}{student.usage.kg_limit ? ` of ${kg(student.usage.kg_limit)}` : ''}. {student.open.length ? `${plural(student.open.length, 'order')} in progress.` : 'Nothing in progress.'}</p>}
       {student.open.length > 0 && (
         <ul className="who-open">
-          {student.open.map(o => <li key={o.id}><button type="button" onClick={() => openOrder(o.id)}><b>{o.tag_no ?? o.order_no}</b><span>{o.service_name ? `${o.service_name}, ` : ''}{o.clothes_count} clothes</span><StatusPill status={o.status} /></button></li>)}
+          {student.open.map(o => <li key={o.id}><button type="button" onClick={() => openOrder(o.id)}><b>{o.basket_cards || o.tag_no || o.order_no}</b><span>{o.service_name ? `${o.service_name}, ` : ''}{o.clothes_count} clothes</span><StatusPill status={o.status} /></button></li>)}
         </ul>
       )}
       {cooldown && <div className="approve-box">
@@ -358,11 +357,9 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
         <>
           <div className="of-cols">
           <div className="of-fields">
-          <InvoiceItems services={services} items={items} onChange={lines=>{setItems(lines);setAcceptExtra(false);}}/>
-          <div className={`card-box${cardNeeded && !tag ? ' need' : ''}`}>
-            <span>Basket card no.{cardNeeded ? '' : ' (optional)'}</span>
-            <CardInput value={tag} onChange={setTag} />
-          </div>
+          <InvoiceItems services={services} items={items} onChange={lines=>{setItems(lines);setAcceptExtra(false);}}
+            basket={<DefaultBasketCard value={tag} onChange={setTag} required={cardNeeded} />} />
+          <div className="intake-options">
           {settings?.express_enabled && (
             <Segmented label="Speed" value={express ? 'EXPRESS' : 'REGULAR'} onChange={v => setExpress(v === 'EXPRESS')} options={[{ value: 'REGULAR', label: 'Regular' }, { value: 'EXPRESS', label: `Express, ${rupees(settings.express_fee)}` }]} />
           )}
@@ -370,6 +367,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
             <summary>Add a note</summary>
             <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. 1 blanket, white kurta wash separately" maxLength={200} aria-label="Note" />
           </details>
+          </div>
           </div>
 
           <div className="of-side">
@@ -395,12 +393,15 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
             <>
               {quoteError && <ErrorNote error={quoteError}/>}
               <InvoiceSummary quote={quote && pricedKey===quoteKey ? quote : null}/>
-              {quote && <small>Ready by {when(quote.expected_at,'short')}</small>}
               {acceptExtra && <button type="button" className="link-btn" onClick={()=>setAcceptExtra(false)}>Change extra weight</button>}
             </>
           )}
           {error && <ErrorNote error={error} />}
-          <Button tone="primary" size="lg" block busy={busy} disabled={cooldownBlocked || !quote || pricedKey!==quoteKey || !!quoteError || (cardNeeded && !tag)}>Take order{tag ? ` on card ${tag}` : ''}: {c || 0} clothes{w ? `, ${kg(w)}` : ''}</Button>
+          <div className="intake-checkout">
+            <span>{plural(c, 'piece')}{w ? ` · ${kg(w)}` : ''}</span>
+            {quote && pricedKey === quoteKey && <small>Ready by {when(quote.expected_at, 'short')}</small>}
+            <Button tone="primary" size="lg" block busy={busy} disabled={cooldownBlocked || !quote || pricedKey!==quoteKey || !!quoteError || cardMissing}>Take order</Button>
+          </div>
           </div>
           </div>
         </>
@@ -419,8 +420,8 @@ function Created({ o, onNext, onOpen }: { o: Order; onNext: () => void; onOpen: 
   return (
     <div className="sf-page created" role="status">
       {o.tag_no ? <>
-        <p className="created-label">Order taken on basket card</p>
-        <p className="created-no">{o.tag_no}</p>
+        <p className="created-label">{o.basket_cards ? 'Basket cards assigned' : 'Basket card assigned'}</p>
+        <p className={`created-no${o.basket_cards ? ' multi-basket' : ''}`}>{o.basket_cards || o.tag_no}</p>
         <p className="created-sub">Order no. {o.order_no}</p>
       </> : <>
         <p className="created-label">Order taken. Write this on the bag tag:</p>
@@ -486,7 +487,7 @@ function Pickup({ retail, settings, onDone, openOrder, isAdmin }: { retail:boole
       ) : (
         <div className="stack">
           <div className="pick-head">
-            {found.tag_no && <span className="pick-no card-no">{found.tag_no}</span>}
+            {found.tag_no && <span className={`pick-no card-no${found.basket_cards ? ' multi-basket' : ''}`}>{found.basket_cards || found.tag_no}</span>}
             <span className={found.tag_no ? 'pick-sub' : 'pick-no'}>{found.order_no}</span>
             <StatusPill status={found.status} late={found.late} />
             <PayPill o={found} />
@@ -500,7 +501,7 @@ function Pickup({ retail, settings, onDone, openOrder, isAdmin }: { retail:boole
               <div className={`verify${found.via !== 'QR' ? ' strict' : ''}`}>
                 <StudentLine o={found} photoSize={96} />
                 <p>{found.customer_type==='NON_STUDENT' ? 'Match the order number, customer name and mobile before handover.' : found.via === 'QR' ? 'Slip QR verified. Check the face matches the photo and the ID card.'
-                  : found.via === 'CARD' ? `Found by card ${found.tag_no}: check the person matches the photo and their ID card before handing over.`
+                  : found.via === 'CARD' ? `Found by card ${found.matched_card || found.tag_no}: check the person matches the photo and their ID card before handing over.`
                   : 'Typed order no.: check the student’s physical ID card before handing over.'}</p>
               </div>
               <HandOver o={found} payFirst={settings?.pay_before_pickup ?? true} isAdmin={isAdmin} onDone={o => { setHanded(o); onDone(); }} />
@@ -520,7 +521,7 @@ function OrderRow({ o, onOpen, selectable, selected, onSelect }: { o: Order; onO
       {selectable ? <label className="row-check"><input type="checkbox" checked={!!selected} onChange={e => onSelect?.(e.target.checked)} aria-label={`Select ${o.order_no}`} /></label>
         : onSelect && <span className="row-check lock" title="Waiting for the student’s code"><Icon name="lock" size={18} /></span>}
       <button onClick={onOpen}>
-        <span className="or-no">{o.tag_no ? <span className="card-no">{o.tag_no}</span> : o.order_no}{o.tag_no && <small>{o.order_no}</small>}</span>
+        <span className="or-no">{o.tag_no ? <span className="card-no">{o.basket_cards || o.tag_no}</span> : o.order_no}{o.tag_no && <small>{o.order_no}</small>}</span>
         <span className="or-who"><b>{o.student_name}</b><small>{o.customer_type==='NON_STUDENT'?<>Non-student · {o.mobile}</>:<>{o.hostel_name}, room {o.room_no}</>}</small></span>
         <span className="or-load">{o.clothes_count}<small>pcs</small></span>
         <span className="or-load">{Number(o.weight_kg).toFixed(1)}<small>kg</small></span>

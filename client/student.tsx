@@ -229,7 +229,7 @@ function OrderTag({ o }: { o: Order }) {
     <button className={`order-tag s-${o.status.toLowerCase()}`} onClick={() => go(`slip/${o.id}`)}>
       <span className="order-tag-hole" aria-hidden="true" />
       <span className="order-tag-top">
-        <span className="order-tag-no">{o.tag_no ? <>Card {o.tag_no}</> : o.order_no}</span>
+        <span className="order-tag-no">{o.tag_no ? <>{o.basket_cards ? 'Cards' : 'Card'} {o.basket_cards || o.tag_no}</> : o.order_no}</span>
         <StatusPill status={o.status} awaiting={isAwaiting(o)} />
       </span>
       <span className="order-tag-meta">{o.service_name ? `${o.service_name}: ` : ''}{plural(o.clothes_count, 'piece')}{Number(o.weight_kg) > 0 ? `, ${kg(o.weight_kg)}` : ''}{o.service === 'EXPRESS' ? ', express' : ''}</span>
@@ -293,7 +293,7 @@ function Slip({ id, cached, close, customer }: { customer:boolean; id: number; c
             <span className="slip-hole" aria-hidden="true" />
             <header>
               <span className="slip-brand">Everjoy Lawndry</span>
-              <span className="slip-no">{order.tag_no ? <span className="card-no">{order.tag_no}</span> : order.order_no}</span>
+              <span className="slip-no">{order.tag_no ? <span className="card-no">{order.basket_cards || order.tag_no}</span> : order.order_no}</span>
               {order.tag_no && <span className="slip-order">Order {order.order_no}</span>}
               <StatusPill status={order.status} awaiting={isAwaiting(order)} />
             </header>
@@ -322,7 +322,7 @@ function Slip({ id, cached, close, customer }: { customer:boolean; id: number; c
               </ol>
             )}
           </article>
-          {live && <p className="slip-help">Show this QR at the counter when you collect{order.tag_no ? `, or tell them card ${order.tag_no}${customer?'':' and show your ID card'}` : ''}. The QR changes every 30 seconds, so a screenshot or a photo of it won't work.</p>}
+          {live && <p className="slip-help">Show this QR at the counter when you collect{order.tag_no ? `, or tell them ${order.basket_cards ? 'the basket cards ' + order.basket_cards : 'card ' + order.tag_no}${customer?'':' and show your ID card'}` : ''}. The QR changes every 30 seconds, so a screenshot or a photo of it won't work.</p>}
           <Button icon="help" block onClick={() => go(`help/new/${order.id}`)}>Report a problem with this order</Button>
         </>
       )}

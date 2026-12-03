@@ -359,14 +359,20 @@ export function checkCard(s: Settings, raw: string | undefined | null) {
 }
 
 /** Which open order (if any) has this card right now, however the card was written (A-0012 = A12). */
+export const openBasketCards = `SELECT id, order_no, status, tag_no, tag_key FROM orders
+  WHERE tag_key IS NOT NULL AND status IN ('RECEIVED','WASHING','READY')
+  UNION
+  SELECT o.id, o.order_no, o.status, i.tag_no, i.tag_key FROM invoice_items i JOIN orders o ON o.id = i.order_id
+  WHERE i.tag_key IS NOT NULL AND o.status IN ('RECEIVED','WASHING','READY')`;
+
 export async function cardInUse(card: string, exceptOrderId = 0) {
   return db.get<{ id: number; order_no: string; status: string; tag_no: string }>(
-    `SELECT id, order_no, status, tag_no FROM orders WHERE tag_key = ? AND status IN ('RECEIVED','WASHING','READY') AND id != ?`, [codeKey(card), exceptOrderId]);
+    `SELECT id, order_no, status, tag_no FROM (${openBasketCards}) AS cards WHERE tag_key = ? AND id != ?`, [codeKey(card), exceptOrderId]);
 }
 
 /** The first card of a series that is free: not on a basket waiting to be collected, and not marked lost/damaged. */
 export async function nextFreeCard(x: CardSeries) {
-  const used = new Set((await db.all<{ k: string }>(`SELECT tag_key AS k FROM orders WHERE tag_key IS NOT NULL AND status IN ('RECEIVED','WASHING','READY')`)).map(r => r.k));
+  const used = new Set((await db.all<{ tag_key: string }>(openBasketCards)).map(r => r.tag_key));
   for (let n = x.from; n <= x.to; n++) {
     const card = formatCard(x, n);
     if (!used.has(codeKey(card)) && !cardBlock(x, n)) return card;
@@ -542,7 +548,7 @@ export function planStatus(s: { kind: string; valid_until: string | null; valid_
 export type PriceSnapshot = { hosteler: boolean; rate: number | null; unit: 'KG' | 'PIECE' | null };
 
 export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: PriceSnapshot, invoice?: {
-  settings: Settings; student: StudentRow; service: Service; usage: Awaited<ReturnType<typeof monthUsage>>; withinUsed: number; cardChecked: boolean; cooldownUntil: string | null;
+  settings: Settings; student: StudentRow; service: Service; usage: Awaited<ReturnType<typeof monthUsage>>; withinUsed: number; tagNo: string | null; cooldownUntil: string | null;
 }) {
   const input = orderInput.parse(raw);
   const s = invoice?.settings ?? await getSettings();
@@ -558,8 +564,8 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
   const service = snapshot?.unit ? { ...current, unit: snapshot.unit } : current;
 
   // Basket card: right format, in the admin's series, and not on another order that isn't collected yet.
-  const tagNo = excludeOrderId ? null : checkCard(s, input.tagNo);
-  if (tagNo && !invoice?.cardChecked) {
+  const tagNo = excludeOrderId ? null : invoice ? invoice.tagNo : checkCard(s, input.tagNo);
+  if (tagNo && !invoice) {
     const busy = await cardInUse(tagNo);
     if (busy) throw new HttpError(409, `Card ${tagNo} is still on ${busy.order_no} (${busy.status.toLowerCase()}, not collected). Use another card.`, { code: 'CARD_IN_USE' });
   }
@@ -652,6 +658,7 @@ export async function createOrder(actorId: number, input: OrderInput, requestId?
       const existing = await db.get<{ id: number; order_no: string }>('SELECT id, order_no FROM orders WHERE request_id = ?', [requestId]);
       if (existing) return { ...existing, duplicate: true };
     }
+    if (input.tagNo?.trim()) await db.lockRow('workspaces', workspaceId());
     const q = await quote(input);
     return persistQuotedOrder(actorId,q,orderInput.parse(input).note || null,requestId);
   });
@@ -661,6 +668,7 @@ type QuoteFields = 'student'|'tag_no'|'weight_kg'|'clothes_count'|'express'|'wit
 export type QuotedOrder = Pick<Awaited<ReturnType<typeof quote>>,QuoteFields> & {
   service: {id:number|null;name:string;unit:'KG'|'PIECE'|null;rate:number|null};
   cooldown_override_until?: string | null;
+  basket_cards?: string | null;
 };
 
 /** Caller owns the transaction, idempotency check and server-side pricing. */
@@ -671,19 +679,21 @@ export async function persistQuotedOrder(actorId:number, q:QuotedOrder, note:str
   const token = crypto.randomBytes(16).toString('base64url');
   const id = await insertId(`INSERT INTO orders (workspace_id, order_no, student_id, hostel_name, room_no, mobile, weight_kg, clothes_count, service, note,
       within_kg, extra_kg, amount, payment_status, qr_token, request_id, received_by, received_at, day_key, month_key, expected_at, updated_at,
-      service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed, customer_type, cooldown_override_until)
-    VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+      service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed, customer_type, cooldown_override_until, basket_cards)
+    VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
     no, q.student.id, q.student.hostel_name, q.student.room_no, q.student.mobile, q.weight_kg, q.clothes_count, q.express ? 'EXPRESS' : 'REGULAR', note,
     q.within_kg, q.extra_kg, q.amount, q.amount > 0 ? 'DUE' : 'NONE', token, requestId ?? null, actorId, at, dayKey(), monthKey(), q.expected_at, at,
     q.service.id, q.service.name, q.service.unit, q.service.rate, q.charge_note, q.plan.hosteler ? 1 : 0, q.tag_no, codeKey(no), q.tag_no ? codeKey(q.tag_no) : null,
     // Students confirm the drop-off with the code on their phone; walk-in customers have no app.
     settings.sign_dropoff && q.student.kind !== 'WALKIN' ? 1 : 0, currentWorkspace().kind === 'RETAIL' ? 'NON_STUDENT' : 'STUDENT',
     q.cooldown_override_until ?? null,
+    q.basket_cards ?? null,
   ]).catch((e: unknown) => {
     if (q.tag_no && isUniqueError(e)) throw new HttpError(409, `Card ${q.tag_no} was just given to another basket. Use another card.`, { code: 'CARD_IN_USE' });
     throw e;
   });
-  const what = `${q.service.name}, ${q.clothes_count} clothes${q.weight_kg ? `, ${q.weight_kg} kg` : ''}${q.tag_no ? `, card ${q.tag_no}` : ''}`;
+  const cards = q.basket_cards ? `, cards ${q.basket_cards}` : q.tag_no ? `, card ${q.tag_no}` : '';
+  const what = `${q.service.name}, ${q.clothes_count} clothes${q.weight_kg ? `, ${q.weight_kg} kg` : ''}${cards}`;
   await addEvent(id, 'RECEIVED', what, actorId);
   if (q.cooldown_override_until) await addEvent(id, 'COOLDOWN_OVERRIDE', 'Accepted during the student cooldown', actorId);
   await notify(q.student.id, `Order ${no} received`, `${what}. Your digital slip is ready — keep it till pickup.${q.amount > 0 ? ` Amount due ₹${q.amount}.` : ''}`, id);
@@ -695,7 +705,7 @@ export async function addEvent(orderId: number, type: string, note: string | nul
   await db.run(`INSERT INTO order_events (workspace_id, order_id, type, note, by_user, at) VALUES (${workspaceId()}, ?,?,?,?,?)`, [orderId, type, note, byUser, nowIso()]);
 }
 
-type OrderRow = { id: number; order_no: string; student_id: number; status: string; payment_status: string; amount: number; clothes_count: number; ready_at: string | null };
+type OrderRow = { id: number; order_no: string; student_id: number; status: string; payment_status: string; amount: number; clothes_count: number; ready_at: string | null; basket_cards: string | null };
 export async function getOrderRow(id: number) {
   const o = await db.get<OrderRow>('SELECT * FROM orders WHERE id = ?', [id]);
   if (!o) throw new HttpError(404, 'Order not found.');

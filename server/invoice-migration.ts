@@ -50,3 +50,15 @@ export async function migrateInvoices() {
     await db.run("INSERT INTO schema_versions(name) VALUES ('retail-invoices-v1')");
   });
 }
+
+export async function migrateInvoiceCards() {
+  if (await db.get("SELECT name FROM schema_versions WHERE name='invoice-cards-v1'")) return;
+  await db.tx(async () => {
+    if (db.dialect === 'postgres') await db.run('LOCK TABLE schema_versions IN EXCLUSIVE MODE');
+    if (await db.get("SELECT name FROM schema_versions WHERE name='invoice-cards-v1'")) return;
+    await db.run('ALTER TABLE invoice_items ADD COLUMN tag_no TEXT');
+    await db.run('ALTER TABLE invoice_items ADD COLUMN tag_key TEXT');
+    await db.run('CREATE INDEX idx_invoice_basket_card ON invoice_items(workspace_id, tag_key) WHERE tag_key IS NOT NULL');
+    await db.run("INSERT INTO schema_versions(name) VALUES ('invoice-cards-v1')");
+  });
+}

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthedRequest } from './auth.js';
 import { db } from './db.js';
-import { checkQuotedAmount, invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from './invoices.js';
+import { checkQuotedAmount, invoiceCards, invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from './invoices.js';
 import { orderDetail } from './queries.js';
 import { checkStudentCooldown, getSettings, listServices, monthUsage, persistQuotedOrder, quote, studentForOrder } from './rules.js';
 import { openRequest, orderForSign } from './signoff.js';
@@ -23,6 +23,7 @@ async function campusQuote(input:CampusInput) {
   ]);
   const items = input.items.map(line=>invoiceItemFor(line,catalog));
   const cooldownUntil = await checkStudentCooldown(input, settings, student.kind);
+  const { tagNos, tag_no, basket_cards } = await invoiceCards(settings, input.items.map(line => line.tagNo || input.tagNo));
   const clothes = items.reduce((n,line)=>n+line.clothes_count,0);
   const weight = round2(items.reduce((n,line)=>n+line.weight_kg,0));
   if (clothes>300 || weight>50) throw new HttpError(422,'An order can contain up to 300 pieces and 50 kg.');
@@ -33,9 +34,10 @@ async function campusQuote(input:CampusInput) {
     const service = catalog.find(row=>row.id===line.serviceId)!;
     try {
       const priced = await quote({ ...input, ...line, weightKg:item.weight_kg },0,undefined,{
-        settings,student,usage,service,withinUsed:within,cardChecked:index>0,cooldownUntil,
+        settings,student,usage,service,withinUsed:within,tagNo:tagNos[index],cooldownUntil,
       });
       first ??= priced;
+      item.tag_no = tagNos[index];
       item.within_kg = priced.within_kg;
       item.extra_kg = priced.extra_kg;
       if (!item.garment) item.rate = priced.service.rate;
@@ -52,7 +54,7 @@ async function campusQuote(input:CampusInput) {
   const base=first!;
   const totals=invoiceTotals(items,base.breakdown.express,settings.gst_rate);
   const label=items.map(item=>item.service_name+(item.garment?' · '+item.garment:'')).join(', ');
-  return { ...base,...totals,items,weight_kg:weight,clothes_count:clothes,within_kg:within,extra_kg:extra,
+  return { ...base,...totals,items,tag_no,basket_cards,weight_kg:weight,clothes_count:clothes,within_kg:within,extra_kg:extra,
     service:items.length===1 ? {...base.service,name:label,rate:items[0].rate} : {id:null,name:label,unit:null,rate:null},
     charge_note:extra ? extra+' kg over the free limit' : null,
   };
@@ -75,6 +77,7 @@ campusInvoices.post('/orders',handle(async(req,res)=>{
       if(existing.student_id!==input.studentId) throw new HttpError(409,'This request already belongs to another order.');
       return {id:existing.id,duplicate:true};
     }
+    if (input.tagNo || input.items.some(line => line.tagNo)) await db.lockRow('workspaces', currentWorkspace().id);
     const q=await campusQuote(input);
     checkQuotedAmount(input.quotedAmount, q.amount);
     const order=await persistQuotedOrder(actor,q,input.note || null,key);

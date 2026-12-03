@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError, Order, Service } from './api';
 import { blankLine, InvoiceItems, InvoiceLine, InvoiceQuote, InvoiceSummary } from './invoice';
 import { plural, requestId, rupees, useFormAction, useLoad, when } from './lib';
-import { CardInput, OpsSettings } from './ops';
+import { DefaultBasketCard, OpsSettings } from './ops';
 import { Button, Empty, ErrorNote, Field, Loading, Segmented, Sheet, StatusPill, Switch, UpiQr } from './ui';
 
 type Contact = { name:string; mobile:string; address:string };
@@ -209,9 +209,9 @@ function RetailOrderForm({settings,services,customer,onCreated}:{settings:OpsSet
       }} locked={registered} lockMobile={!!customer}/>
       {matched && !customer && <p>{registered?'Registered customer':'Returning customer'} · {matched.name}</p>}
       {lookup?.error && <ErrorNote error={lookup.error} retry={retry}/>}
-      <InvoiceItems services={services} items={items} onChange={setItems}/>
+      <InvoiceItems services={services} items={items} onChange={setItems}
+        basket={<DefaultBasketCard value={tag} onChange={setTag} required={settings.card_required} />}/>
       {settings.express_enabled && <Switch label={'Express · '+rupees(settings.express_fee)} checked={express} onChange={setExpress}/>}
-      <CardInput value={tag} onChange={setTag}/>
       <Field label="Note (optional)"><input value={note} maxLength={200} onChange={e=>setNote(e.target.value)}/></Field>
     </fieldset>
     <aside className="retail-bill stack" aria-label="Invoice and payment">

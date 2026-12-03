@@ -14,7 +14,7 @@ export type Order = {
   via?: 'QR' | 'NUMBER' | 'CARD';
   service_id?: number | null; service_name?: string | null; unit?: 'KG' | 'PIECE' | null; rate?: number | null; charge_note?: string | null; customer_kind?: 'HOSTELER' | 'WALKIN' | 'CUSTOMER';
   customer_type?: 'STUDENT' | 'NON_STUDENT'; intake_mode?: 'CASH' | 'UPI' | null;
-  tag_no?: string | null; student_photo?: string | null;
+  tag_no?: string | null; basket_cards?: string | null; matched_card?: string | null; student_photo?: string | null;
   // Two-sided register: what the student confirmed (SIGNATURE | PHONE | OVERRIDE | DISPUTED; null = not yet)
   dropoff_ack?: string | null; dropoff_ack_at?: string | null; dropoff_needed?: number; pickup_ack?: string | null; pickup_ack_at?: string | null;
   signoffs?: Signoff[];

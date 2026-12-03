@@ -6,8 +6,8 @@ import { handle, HttpError, likeContains, nowIso, parse, round2, zId, zText } fr
 import { type AuthedRequest, requireRole } from '../auth.js';
 import { zMobile } from './public.js';
 import { orderDetail } from '../queries.js';
-import { cardInUse, checkCard, getSettings, listServices, persistQuotedOrder, readyTime, recordPayment } from '../rules.js';
-import { checkQuotedAmount, invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from '../invoices.js';
+import { getSettings, listServices, persistQuotedOrder, readyTime, recordPayment } from '../rules.js';
+import { checkQuotedAmount, invoiceCards, invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from '../invoices.js';
 import { openRequest, orderForSign, recordSignoff, statementFor } from '../signoff.js';
 
 export const router = Router();
@@ -83,20 +83,19 @@ async function retailQuote(input:z.output<typeof intake>, customer?:Customer) {
   const rawItems=input.items ?? [parse(invoiceItemInput,input)];
   const settings=await getSettings();
   const catalog=await listServices();
-  const items=rawItems.map(line=>invoiceItemFor(line,catalog));
+  const { tagNos, tag_no, basket_cards } = await invoiceCards(settings, rawItems.map(line => line.tagNo || input.tagNo));
+  const items=rawItems.map((line,i)=>({ ...invoiceItemFor(line,catalog), tag_no:tagNos[i] }));
   const clothes_count=items.reduce((n,x)=>n+x.clothes_count,0);
   const weight_kg=round2(items.reduce((n,x)=>n+x.weight_kg,0));
   if(clothes_count>300 || weight_kg>50) throw new HttpError(422,'One order can contain up to 300 pieces or 50 kg.');
   if(input.express && !settings.express_enabled) throw new HttpError(422,'Express service is switched off.');
-  const tag_no=checkCard(settings,input.tagNo);
-  if(tag_no && await cardInUse(tag_no)) throw new HttpError(409,'This card is already on an open order.');
   const totals=invoiceTotals(items,input.express ? settings.express_fee : 0,settings.gst_rate);
   const first=items[0];
   const service={ id:items.length===1?first.service_id:null, name:[...new Set(items.map(x=>x.service_name))].join(', '),
     unit:items.length===1?first.unit:null, rate:items.length===1?first.rate:null };
   const student={id:customer?.user_id ?? 0, name:customer?.name ?? input.name, mobile:input.mobile, hostel_name:'', room_no:'',
     id_card_no:input.mobile, kind:customer?.account_type==='CUSTOMER'?'CUSTOMER':'WALKIN'};
-  return {items,...totals, student, service, clothes_count, weight_kg, tag_no, within_kg:0, extra_kg:0,
+  return {items,...totals, student, service, clothes_count, weight_kg, tag_no, basket_cards, within_kg:0, extra_kg:0,
     charge_note:items.map(x=>x.service_name+(x.garment?' ('+x.garment+')':'')+' ₹'+x.rate+' × '+(x.unit==='KG'?x.weight_kg:x.clothes_count)).join(', '),
     expected_at:readyTime(settings,input.express), express:input.express, plan:{hosteler:false,label:'Customer price'},
     breakdown:{service:totals.subtotal,extra:0,express:totals.express_fee} };
