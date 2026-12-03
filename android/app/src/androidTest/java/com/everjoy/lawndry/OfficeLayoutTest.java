@@ -36,6 +36,20 @@ public class OfficeLayoutTest {
     public void officeShellAndOrderFiltersFitAndroidWebView() throws Exception {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             waitFor(activity, "!!document.querySelector('[autocomplete=username]')");
+            assertEquals("Tag illustration should stay off the phone form", "true",
+                evaluate(activity, "innerWidth >= 900 || document.querySelector('.demo-tag').getBoundingClientRect().width === 0"));
+            double tagDensity = Double.parseDouble(evaluate(activity, "devicePixelRatio"));
+            activity.onActivity(a -> {
+                WebView web = a.getBridge().getWebView();
+                ViewGroup.LayoutParams params = web.getLayoutParams();
+                params.width = (int)Math.round(1280 * tagDensity);
+                web.setLayoutParams(params);
+            });
+            waitFor(activity, "innerWidth === 1280 && document.querySelector('.demo-tag').getBoundingClientRect().width > 0");
+            assertEquals("Wide sign-in shows the swinging tag", "true", evaluate(activity,
+                "getComputedStyle(document.querySelector('.demo-tag-hanger')).animationName === 'tag-swing'"));
+            Log.i("EverjoyLayout", "Sign-in laundry tag verified at 1280 CSS px");
+
             evaluate(activity, "(() => {" +
                 "const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;" +
                 "for(const [sel,value] of [['[autocomplete=username]','ADMIN'],['input[type=password]','Everjoy@123']]){" +
