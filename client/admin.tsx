@@ -250,7 +250,7 @@ function OverviewPage({ place, onPassword, version }: { place: Place; onPassword
             </li>)}
           </ul> : <p className="muted">All clear. Nothing late, nothing waiting.</p>}
         </section>
-        <section className="ad-card">
+        <section className="ad-card report-block">
           <h2>Counter activity</h2>
           <Row k="Received today" v={`${plural(o.today.orders, 'order')} · ${kg(o.today.kg)}`} />
           <Row k="Ready now" v={plural(o.open.ready, 'order')} />
