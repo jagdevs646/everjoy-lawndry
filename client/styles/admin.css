@@ -456,3 +456,7 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .workspace-checks { display:grid; gap:.6rem; border:1px solid #cfc6c1; border-radius:.5rem }
 .workspace-checks label { display:flex; align-items:center; gap:.6rem }
 .workspace-checks input { width:1.2rem; height:1.2rem }
+.intake-heatmap { width:100%; overflow-x:auto }
+.intake-heatmap table { border-spacing:2px; width:100%; min-width:42rem; font-size:.8rem; font-variant-numeric:tabular-nums }
+.intake-heatmap th,.intake-heatmap td { text-align:center; padding:.3rem .15rem }
+.intake-heatmap td { background:#f2eeeb; border-radius:.2rem }

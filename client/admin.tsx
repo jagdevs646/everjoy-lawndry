@@ -1,6 +1,7 @@
 import { OfficeStudentForm, type ClaimCode } from './add-student';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Announcement, api, ApiError, blobUrl, Complaint, download, saveDownload, Hostel, Order, Service, Student, User } from './api';
+import { ManagerStats } from './manager-stats';
 import { Campuses, ScopePicker, officeScopes, officeLink, type Place } from './workspaces';
 import { selectedWorkspace, selectWorkspace } from './platform';
 import { CustomersList } from './retail-counter';
@@ -732,11 +733,11 @@ function Notices({ retail }: { retail:boolean }) {
 
 type Report = {
   totals: { orders: number; kg: number; clothes: number; delivered: number; cancelled: number; students: number; mismatches: number; extra_kg: number; express: number };
-  money: { collected: number; cash: number; upi: number; due: number; waived: number };
+  money: { billed:number; due_recent:number; due_mid:number; due_old:number; retained:number; average_order:number|null; per_kg:number|null; collected: number; cash: number; upi: number; due: number; waived: number };
   byHostel: { name: string; orders: number; kg: number; clothes: number }[];
   byService?: { name: string; orders: number; kg: number; clothes: number; collected: number }[];
   byStaff: { name: string; received: number; delivered: number }[];
-  topStudents: { name: string; id_card_no: string; orders: number; kg: number }[];
+  topStudents: { id:number; name: string; id_card_no: string; orders: number; kg: number }[];
 };
 
 function Reports({ retail }: { retail:boolean }) {
@@ -765,13 +766,21 @@ function Reports({ retail }: { retail:boolean }) {
           <div className="ad-grid three">
             <ReportBlock title="Laundry">
               <Row k="Orders" v={t.totals.orders} /><Row k="Clothes" v={t.totals.clothes} /><Row k="Weight" v={kg(t.totals.kg)} />
-              <Row k="Handed over" v={t.totals.delivered} /><Row k="Cancelled" v={t.totals.cancelled} /><Row k="Students" v={t.totals.students} />
+              <Row k="Handed over" v={t.totals.delivered} /><Row k="Cancelled" v={t.totals.cancelled} /><Row k={retail?"Customers":"People served"} v={t.totals.students} />
               <Row k="Count mismatches at pickup" v={t.totals.mismatches} warn={t.totals.mismatches > 0} />
             </ReportBlock>
             <ReportBlock title="Money">
+              <Row k="Billed" v={rupees(t.money.billed)} />
               <Row k="Collected" v={rupees(t.money.collected)} /><Row k="Cash" v={rupees(t.money.cash)} /><Row k="UPI" v={rupees(t.money.upi)} />
               <Row k="Still due" v={rupees(t.money.due)} warn={t.money.due > 0} /><Row k="Waived" v={rupees(t.money.waived)} />
-              <Row k="Weight charged over the free limit" v={kg(t.totals.extra_kg)} /><Row k="Express orders" v={t.totals.express} />
+              <Row k="Due for 0–7 days" v={rupees(t.money.due_recent)} />
+              <Row k="Due for 8–30 days" v={rupees(t.money.due_mid)} />
+              <Row k="Due for over 30 days" v={rupees(t.money.due_old)} />
+              <Row k="Average order value" v={t.money.average_order===null?'—':rupees(t.money.average_order)} />
+              <Row k="Billed per kg" v={t.money.per_kg===null?'—':rupees(t.money.per_kg)} />
+              {t.money.retained>0 && <Row k="Payments retained on cancellations" v={rupees(t.money.retained)}/>}
+              <p className="muted small">Orders received in this period. Outstanding balances are aged from drop-off to today.</p>
+              <Row k="Express orders" v={t.totals.express} />
             </ReportBlock>
             <ReportBlock title="Staff">
               {t.byStaff.length ? t.byStaff.map(s => <Row key={s.name} k={s.name} v={`${s.received} taken, ${s.delivered} handed over`} />) : <p className="muted">No activity.</p>}
@@ -779,7 +788,7 @@ function Reports({ retail }: { retail:boolean }) {
           </div>
           {!!t.byService?.length && (
             <ReportBlock title="By service">
-              <table className="mini-table"><thead><tr><th>Service</th><th className="num">Orders</th><th className="num">Clothes</th><th className="num">Kg</th><th className="num">Collected</th></tr></thead>
+              <table className="mini-table"><thead><tr><th>Service</th><th className="num">Orders</th><th className="num">Clothes</th><th className="num">Kg</th><th className="num">Paid service value</th></tr></thead>
                 <tbody>{t.byService.map(x => <tr key={x.name}><td>{x.name}</td><td className="num">{x.orders}</td><td className="num">{x.clothes}</td><td className="num">{x.kg}</td><td className="num">{rupees(x.collected)}</td></tr>)}</tbody></table>
             </ReportBlock>
           )}
@@ -788,7 +797,7 @@ function Reports({ retail }: { retail:boolean }) {
               {t.byHostel.length ? <table className="mini-table"><thead><tr><th>Hostel</th><th className="num">Orders</th><th className="num">Clothes</th><th className="num">Kg</th></tr></thead><tbody>{t.byHostel.map(h => <tr key={h.name}><td>{h.name}</td><td className="num">{h.orders}</td><td className="num">{h.clothes}</td><td className="num">{h.kg}</td></tr>)}</tbody></table> : <p className="muted">No orders.</p>}
             </ReportBlock>}
             <ReportBlock title="Heaviest users">
-              {t.topStudents.length ? <table className="mini-table"><thead><tr><th>Student</th><th className="num">Orders</th><th className="num">Kg</th></tr></thead><tbody>{t.topStudents.map(s => <tr key={s.id_card_no}><td>{s.name}<small>{s.id_card_no}</small></td><td className="num">{s.orders}</td><td className="num">{s.kg}</td></tr>)}</tbody></table> : <p className="muted">No orders.</p>}
+              {t.topStudents.length ? <table className="mini-table"><thead><tr><th>Name</th><th className="num">Orders</th><th className="num">Kg</th></tr></thead><tbody>{t.topStudents.map(s => <tr key={s.id}><td>{s.name}{s.id_card_no && <small>{s.id_card_no}</small>}</td><td className="num">{s.orders}</td><td className="num">{s.kg}</td></tr>)}</tbody></table> : <p className="muted">No orders.</p>}
             </ReportBlock>
           </div>
         </>
@@ -1746,6 +1755,7 @@ function Stats() {
             <Kpi label="Complaints" value={String(t.complaints.total)} note={t.complaints.per_100_orders === null ? 'no orders' : `${t.complaints.per_100_orders} per 100 orders`} warn={(t.complaints.per_100_orders ?? 0) > 5} />
           </div>
 
+          <ManagerStats key={p.key} from={p.from} to={p.to}/>
           <section className="ad-card">
             <h2>Turnaround by service</h2>
             {!t.byService.length ? <p className="muted">No orders in this period.</p> : (
@@ -1788,11 +1798,11 @@ function Stats() {
               <DayBars days={t.complaints.series.map(x => ({ day: x.key, orders: x.count, kg: 0 }))} by={p.by} unit="complaint" />
             </section>
             <section className="ad-card report-block">
-              <h2>How often students complain</h2>
+              <h2>Complaint frequency</h2>
               <Row k="Complaints" v={t.complaints.total} />
               <Row k="Still open" v={t.complaints.open} warn={t.complaints.open > 0} />
               <Row k="Per 100 orders" v={t.complaints.per_100_orders ?? '–'} />
-              <Row k="Students who complained" v={`${t.complaints.students}${t.complaints.share_of_customers !== null ? ` (${t.complaints.share_of_customers}% of customers)` : ''}`} />
+              <Row k="People who complained" v={`${t.complaints.students}${t.complaints.share_of_customers !== null ? ` (${t.complaints.share_of_customers}% of customers)` : ''}`} />
               <Row k="Average time to resolve" v={fmtH(t.complaints.resolve_h)} />
             </section>
           </div>

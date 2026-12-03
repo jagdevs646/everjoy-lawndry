@@ -5,7 +5,7 @@ import { Button, ErrorNote, Field, Loading, Sheet } from './ui';
 
 export type Place = {
   id: number; code: string; name: string; kind: 'CAMPUS' | 'RETAIL'; status: 'ACTIVE' | 'PAUSED'; timezone: string;
-  contact_name?: string; contact_phone?: string; contract_from?: string; contract_until?: string; monthly_value?: number; notes?: string;
+  contact_name?: string; contact_phone?: string; contract_from?: string; contract_until?: string; monthly_value?: number; monthly_operating_cost?: number | null; notes?: string;
   students?: number; unclaimed?: number; staff_count?: number; today_orders?: number;
 };
 export const officeScopes: Place[] = [
@@ -55,23 +55,23 @@ function CampusForm({place,places,close,done}:{place?:Place; places:Place[]; clo
   const [step,setStep]=useState(0);
   const [draft,setDraft]=useState({name:place?.name||'',code:place?.code||'',timezone:place?.timezone||'Asia/Kolkata',status:place?.status||'ACTIVE',
     contact_name:place?.contact_name||'',contact_phone:place?.contact_phone||'',contract_from:place?.contract_from||'',contract_until:place?.contract_until||'',
-    monthly_value:place?.monthly_value?.toString()||'',notes:place?.notes||'',copy_from:1,hostels:''});
+    monthly_operating_cost:place?.monthly_operating_cost?.toString()||'',monthly_value:place?.monthly_value?.toString()||'',notes:place?.notes||'',copy_from:1,hostels:''});
   const {busy,error,submit}=useFormAction();
-  const input=(key:'name'|'code'|'timezone'|'contact_name'|'contact_phone'|'contract_from'|'contract_until'|'monthly_value',label:string,type='text',required=false)=>
+  const input=(key:'name'|'code'|'timezone'|'contact_name'|'contact_phone'|'contract_from'|'contract_until'|'monthly_value'|'monthly_operating_cost',label:string,type='text',required=false)=>
     <Field label={label}><input type={type} value={draft[key]} required={required} onChange={e=>setDraft({...draft,[key]:e.target.value})}/></Field>;
   const last=place?1:2;
   async function save(e:FormEvent) {
     e.preventDefault(); if(step<last){setStep(step+1);return;}
-    const body={...draft,monthly_value:draft.monthly_value===''?null:Number(draft.monthly_value),hostels:Array.from(new Set(draft.hostels.split('\n').map(x=>x.trim()).filter(Boolean)))};
+    const body={...draft,monthly_operating_cost:draft.monthly_operating_cost===''?null:Number(draft.monthly_operating_cost),monthly_value:draft.monthly_value===''?null:Number(draft.monthly_value),hostels:Array.from(new Set(draft.hostels.split('\n').map(x=>x.trim()).filter(Boolean)))};
     const result=await submit(()=>api<{id?:number}>(place?'/admin/workspaces/'+place.id:'/admin/workspaces',{method:place?'PATCH':'POST',body}),place?'Workspace saved':'Campus created');
-    if(result) done(place?undefined:{...draft,id:result.id!,kind:'CAMPUS',code:draft.code.trim().toUpperCase(),monthly_value:body.monthly_value??undefined});
+    if(result) done(place?undefined:{...draft,id:result.id!,kind:'CAMPUS',code:draft.code.trim().toUpperCase(),monthly_value:body.monthly_value??undefined,monthly_operating_cost:body.monthly_operating_cost});
   }
   return <Sheet title={place?'Edit '+place.name:'Add campus'} onClose={close}><form className="stack" onSubmit={save}>
     <h2>{['Workspace details','Contact and contract','Copy settings and add hostels'][step]}</h2>
     {step===0 && <>{input('name','Display name','text',true)}{input('code','Short code','text',true)}{input('timezone','Timezone','text',true)}
       <Field label="Status"><select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value as Place['status']})}><option value="ACTIVE">Active</option><option value="PAUSED">Paused</option></select></Field></>}
     {step===1 && <>{input('contact_name','Contact person')}{input('contact_phone','Contact phone','tel')}
-      {place?.kind!=='RETAIL' && <>{input('contract_from','Contract starts','date')}{input('contract_until','Contract ends','date')}{input('monthly_value','Monthly contract value (₹)','number')}</>}
+      {place?.kind!=='RETAIL' && <>{input('contract_from','Contract starts','date')}{input('contract_until','Contract ends','date')}{input('monthly_value','Monthly contract value (₹)','number')}{input('monthly_operating_cost','Monthly operating cost (₹, optional)','number')}</>}
       <Field label="Notes"><textarea value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></Field></>}
     {step===2 && <><Field label="Copy rules and prices from"><select value={draft.copy_from} onChange={e=>setDraft({...draft,copy_from:Number(e.target.value)})}>
       {places.filter(w=>w.kind==='CAMPUS').map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>

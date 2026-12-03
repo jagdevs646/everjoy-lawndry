@@ -1,5 +1,6 @@
-import { currentWorkspace, outsideWorkspace, workspaceId, scopeFilter } from '../workspace-context.js';
+import { currentWorkspace, outsideWorkspace, workspaceId, scopeFilter, inWorkspace } from '../workspace-context.js';
 import { assignStaff } from '../workspaces.js';
+import { managerMetrics, moneyReport, officePlaces, overviewVolumes, reportLines } from '../manager-metrics.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,7 +17,7 @@ import { readUpload, writeXlsx, XLSX_TYPE } from '../sheets.js';
 import { mailConfigured } from '../mail.js';
 import { checkStudentEmail } from '../otp.js';
 import { announcementsFor, listOrders } from '../queries.js';
-import { addDays, dayKey, handle, HttpError, likeContains, localDateTimeIso, nowIso, parse, startOfLocalDayIso, weekStart, zDate, zId, zText, awaitingSql } from '../util.js';
+import { addDays, dayKey, handle, HttpError, likeContains, localDateTimeIso, nowIso, parse, weekStart, zDate, zId, zText, awaitingSql } from '../util.js';
 import { normaliseLogin, zIdCard, zMobile, zPassword, zRoom } from './public.js';
 import { tempPassword, tempPasswordExpiry } from './ops.js';
 import { claimHash } from './public.js';
@@ -48,25 +49,17 @@ async function together<T extends Record<string, unknown>>(o: T): Promise<{ [K i
 /* ---------------------------------------------------------------- overview */
 
 router.get('/admin/overview', handle(async (_req, res) => {
-  const today = dayKey();
+  const now = new Date();
+  const today = dayKey(now);
   const month = today.slice(0, 7);
+  const places = await officePlaces();
   const d = await together({
+    volumes: overviewVolumes(places,now),
     series: db.all<{ day: string; orders: number; kg: number }>(`SELECT day_key AS day, COUNT(*) AS orders, ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1) AS kg FROM orders
       WHERE day_key >= ? AND status != 'CANCELLED' GROUP BY day_key ORDER BY day_key`, [daysAgo(13)]),
     hostels: db.all(`SELECT hostel_name AS name, COUNT(*) AS orders, ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1) AS kg FROM orders
-      WHERE month_key = ? AND status != 'CANCELLED' GROUP BY hostel_name ORDER BY orders DESC`, [month]),
+      WHERE month_key = ? AND status != 'CANCELLED' AND customer_type='STUDENT' GROUP BY hostel_name ORDER BY orders DESC`, [month]),
     settings: getSettings(),
-    today: together({
-      orders: one(`SELECT COUNT(*) AS c FROM orders WHERE day_key = ? AND status != 'CANCELLED'`, today),
-      kg: one(`SELECT COALESCE(ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1), 0) AS c FROM orders WHERE day_key = ? AND status != 'CANCELLED'`, today),
-      delivered: one(`SELECT COUNT(*) AS c FROM orders WHERE status = 'DELIVERED' AND delivered_at >= ?`, startOfLocalDayIso()),
-    }),
-    month: together({
-      orders: one(`SELECT COUNT(*) AS c FROM orders WHERE month_key = ? AND status != 'CANCELLED'`, month),
-      kg: one(`SELECT COALESCE(ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1), 0) AS c FROM orders WHERE month_key = ? AND status != 'CANCELLED'`, month),
-      revenue: one(`SELECT COALESCE(SUM(amount), 0) AS c FROM orders WHERE month_key = ? AND payment_status = 'PAID'`, month),
-      students: one(`SELECT COUNT(DISTINCT student_id) AS c FROM orders WHERE month_key = ? AND status != 'CANCELLED'`, month),
-    }),
     open: together({
       in_progress: one(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('RECEIVED','WASHING')`),
       ready: one(`SELECT COUNT(*) AS c FROM orders WHERE status = 'READY'`),
@@ -80,7 +73,7 @@ router.get('/admin/overview', handle(async (_req, res) => {
       disputed: one(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('RECEIVED','WASHING','READY') AND dropoff_ack = 'DISPUTED'`),
     }),
     totals: together({
-      students: one(`SELECT COUNT(*) AS c FROM students WHERE status = 'ACTIVE'`),
+      students: one(`SELECT (SELECT COUNT(*) FROM students WHERE status='ACTIVE' AND kind!='WALKIN' AND left_at IS NULL) + (SELECT COUNT(*) FROM customers) AS c`),
       staff: one(`SELECT COUNT(*) AS c FROM users WHERE role = 'STAFF' AND active = 1`),
     }),
     setup: together({
@@ -94,8 +87,7 @@ router.get('/admin/overview', handle(async (_req, res) => {
   const byDay = new Map(d.series.map(r => [r.day, r]));
   const days = Array.from({ length: 14 }, (_, i) => daysAgo(13 - i)).map(day => byDay.get(day) ?? { day, orders: 0, kg: 0 });
   res.json({
-    today: d.today,
-    month: d.month,
+    ...d.volumes,
     open: d.open,
     totals: d.totals,
     days,
@@ -255,8 +247,8 @@ router.delete('/admin/announcements/:id', handle(async (req, res) => {
 /* ----------------------------------------------------------------- reports */
 
 const range = z.object({
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a start date'),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick an end date'),
+  from: zDate,
+  to: zDate,
   status: z.string().optional(), hostel: z.string().optional(), payment: z.string().optional(), customerType:z.enum(['STUDENT','NON_STUDENT']).optional(),
 }).refine(r => r.from <= r.to, 'Start date must be before end date');
 
@@ -265,26 +257,25 @@ router.get('/admin/report', handle(async (req, res) => {
   const w = `day_key BETWEEN ? AND ?`;
   const p = [r.from, r.to];
   res.json(await together({
-    totals: db.get(`SELECT COUNT(*) AS orders, COALESCE(ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1), 0) AS kg, COALESCE(SUM(clothes_count), 0) AS clothes,
-        SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END) AS delivered, SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END) AS cancelled, COUNT(DISTINCT student_id) AS students,
-        SUM(CASE WHEN returned_count IS NOT NULL AND returned_count != clothes_count THEN 1 ELSE 0 END) AS mismatches,
-        COALESCE(ROUND(CAST(SUM(extra_kg) AS NUMERIC), 1), 0) AS extra_kg, SUM(CASE WHEN service = 'EXPRESS' THEN 1 ELSE 0 END) AS express
+    totals: db.get(`SELECT COUNT(*) AS orders, COALESCE(ROUND(CAST(SUM(weight_kg) AS NUMERIC), 2), 0) AS kg, COALESCE(SUM(clothes_count), 0) AS clothes,
+        COUNT(CASE WHEN status='DELIVERED' THEN 1 END) AS delivered, COUNT(CASE WHEN status='CANCELLED' THEN 1 END) AS cancelled, COUNT(DISTINCT student_id) AS students,
+        COUNT(CASE WHEN returned_count!=clothes_count THEN 1 END) AS mismatches,
+        COALESCE(ROUND(CAST(SUM(extra_kg) AS NUMERIC), 2), 0) AS extra_kg, COUNT(CASE WHEN service='EXPRESS' THEN 1 END) AS express
       FROM orders WHERE ${w}`, p),
-    money: db.get(`SELECT COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN amount END), 0) AS collected,
-        COALESCE(SUM(CASE WHEN payment_status = 'PAID' AND paid_method = 'CASH' THEN amount END), 0) AS cash,
-        COALESCE(SUM(CASE WHEN payment_status = 'PAID' AND paid_method = 'UPI' THEN amount END), 0) AS upi,
-        COALESCE(SUM(CASE WHEN payment_status = 'DUE' AND status != 'CANCELLED' THEN amount END), 0) AS due,
-        COALESCE(SUM(CASE WHEN payment_status = 'WAIVED' THEN amount END), 0) AS waived
-      FROM orders WHERE ${w}`, p),
-    byService: db.all(`SELECT COALESCE(service_name, 'Wash & fold') AS name, COUNT(*) AS orders, SUM(clothes_count) AS clothes, ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1) AS kg,
-        COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN amount END), 0) AS collected
-      FROM orders WHERE ${w} AND status != 'CANCELLED' GROUP BY COALESCE(service_name, 'Wash & fold') ORDER BY orders DESC`, p),
-    byHostel: db.all(`SELECT hostel_name AS name, COUNT(*) AS orders, ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1) AS kg, SUM(clothes_count) AS clothes FROM orders WHERE ${w} AND status != 'CANCELLED' GROUP BY hostel_name ORDER BY orders DESC`, p),
+    money: moneyReport(r.from,r.to),
+    byService: db.all(`WITH ${reportLines}
+      SELECT l.service_name AS name, COUNT(DISTINCT o.id) AS orders, SUM(l.clothes_count) AS clothes,
+        ROUND(CAST(SUM(l.weight_kg) AS NUMERIC), 2) AS kg,
+        COALESCE(SUM(CASE WHEN o.payment_status='PAID' THEN l.amount END),0) AS collected
+      FROM report_lines l JOIN orders o ON o.id=l.order_id WHERE o.${w} AND o.status!='CANCELLED'
+      GROUP BY l.service_name ORDER BY orders DESC,l.service_name`,p),
+    byHostel: db.all(`SELECT hostel_name AS name, COUNT(*) AS orders, ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1) AS kg, SUM(clothes_count) AS clothes FROM orders WHERE ${w} AND status != 'CANCELLED' AND customer_type='STUDENT' GROUP BY hostel_name ORDER BY orders DESC`, p),
     byStaff: db.all(`SELECT u.name, SUM(CASE WHEN o.received_by = u.id THEN 1 ELSE 0 END) AS received, SUM(CASE WHEN o.delivered_by = u.id THEN 1 ELSE 0 END) AS delivered
       FROM actor_names u JOIN orders o ON (o.received_by = u.id OR o.delivered_by = u.id)
       WHERE o.${w} GROUP BY u.id, u.name ORDER BY received DESC`, p),
-    topStudents: db.all(`SELECT u.name, CASE WHEN o.customer_type='STUDENT' THEN st.id_card_no END AS id_card_no, COUNT(*) AS orders, ROUND(CAST(SUM(o.weight_kg) AS NUMERIC), 1) AS kg FROM orders o JOIN users u ON u.id = o.student_id LEFT JOIN students st ON st.user_id = o.student_id
-      WHERE o.${w} AND o.status != 'CANCELLED' GROUP BY u.id, u.name, st.id_card_no, o.customer_type ORDER BY kg DESC LIMIT 10`, p),
+    topStudents: db.all(`SELECT u.id,u.name, COALESCE(CASE WHEN o.customer_type='STUDENT' THEN st.id_card_no END,'') AS id_card_no, COUNT(*) AS orders, ROUND(CAST(SUM(o.weight_kg) AS NUMERIC), 2) AS kg
+      FROM orders o JOIN users u ON u.id=o.student_id LEFT JOIN students st ON st.user_id=o.student_id
+      WHERE o.${w} AND o.status!='CANCELLED' GROUP BY u.id,u.name,o.customer_type,st.id_card_no ORDER BY kg DESC LIMIT 10`, p),
   }));
 }));
 
@@ -803,29 +794,45 @@ const avg = (xs: (number | null)[]) => { const v = xs.filter((x): x is number =>
  * turnaround per service and per staff member (drop-off → ready → collected), on-time share,
  * and complaints (over time, per 100 orders, by type, time to resolve, students who complain often).
  */
+router.get('/admin/manager-metrics', handle(async (req,res) => {
+  const range=parse(z.object({from:zDate,to:zDate}).refine(r=>r.from<=r.to, 'Start date must be before end date'),req.query);
+  res.json(await managerMetrics(range.from,range.to));
+}));
+
 router.get('/admin/stats', handle(async (req, res) => {
   const q = parse(z.object({ from: zDate, to: zDate, by: z.enum(['day', 'week', 'month']).default('day') })
     .refine(x => x.from <= x.to, 'Start date must be before end date'), req.query);
-  const fromIso = localDateTimeIso(q.from, '00:00');
-  const toIso = localDateTimeIso(addDays(q.to, 1), '00:00');
-  const [orders, readyEvents, staff, complaints] = await Promise.all([
-    db.all<{ id: number; service_name: string | null; received_at: string; ready_at: string | null; delivered_at: string | null; expected_at: string; received_by: number; delivered_by: number | null; student_id: number }>(
-      `SELECT id, service_name, received_at, ready_at, delivered_at, expected_at, received_by, delivered_by, student_id FROM orders
-       WHERE day_key BETWEEN ? AND ? AND status != 'CANCELLED' LIMIT 50000`, [q.from, q.to]),
+  const places=await officePlaces();
+  const timezones=new Map(places.map(w=>[w.id,w]));
+  const complaintWindows=places.flatMap(place=>inWorkspace(place,()=>[place.id,localDateTimeIso(q.from,'00:00'),localDateTimeIso(addDays(q.to,1),'00:00')]));
+  const windows=places.map(()=>'(CAST(? AS INTEGER),?,?)').join(',');
+  const [orders, serviceNames, readyEvents, staff, complaints] = await Promise.all([
+    db.all<{ id: number; received_at: string; ready_at: string | null; delivered_at: string | null; expected_at: string; received_by: number; delivered_by: number | null; student_id: number }>(
+      `SELECT id, received_at, ready_at, delivered_at, expected_at, received_by, delivered_by, student_id FROM orders
+       WHERE day_key BETWEEN ? AND ? AND status != 'CANCELLED'`, [q.from,q.to]),
+    db.all<{id:number;service_name:string}>(`WITH ${reportLines} SELECT DISTINCT o.id,l.service_name
+      FROM report_lines l JOIN orders o ON o.id=l.order_id WHERE o.day_key BETWEEN ? AND ? AND o.status!='CANCELLED'`,[q.from,q.to]),
     db.all<{ order_id: number; by_user: number | null; at: string }>(
       `SELECT e.order_id, e.by_user, e.at FROM order_events e JOIN orders o ON o.id = e.order_id
        WHERE e.type = 'READY' AND o.day_key BETWEEN ? AND ? ORDER BY e.id`, [q.from, q.to]),
-    db.all<{ id: number; name: string }>(`SELECT id, name FROM users WHERE role IN ('STAFF','ADMIN')`),
-    db.all<{ id: number; student_id: number; category: string; status: string; created_at: string; resolved_at: string | null; name: string; id_card_no: string }>(
-      `SELECT c.id, c.student_id, c.category, c.status, c.created_at, u.name, st.id_card_no,
-        (SELECT MAX(cu.at) FROM complaint_updates cu WHERE cu.complaint_id = c.id AND cu.status = 'RESOLVED') AS resolved_at
-       FROM complaints c JOIN users u ON u.id = c.student_id JOIN students st ON st.user_id = c.student_id
-       WHERE c.created_at >= ? AND c.created_at < ?`, [fromIso, toIso]),
+    db.all<{ id: number; name: string }>(`SELECT id, name FROM actor_names WHERE role IN ('STAFF','ADMIN')`),
+    db.all<{ id: number; workspace_id:number; student_id: number; category: string; status: string; created_at: string; resolved_at: string | null; name: string; id_card_no: string }>(
+      `WITH windows(workspace,start_at,end_at) AS (VALUES ${windows})
+       SELECT c.id,c.workspace_id,c.student_id,c.category,c.status,c.created_at,u.name,
+         COALESCE(CASE WHEN st.kind!='WALKIN' THEN st.id_card_no END,'') AS id_card_no,
+         (SELECT MAX(cu.at) FROM complaint_updates cu WHERE cu.complaint_id=c.id AND cu.status='RESOLVED') AS resolved_at
+       FROM complaints c JOIN windows w ON w.workspace=c.workspace_id JOIN users u ON u.id=c.student_id
+       LEFT JOIN students st ON st.user_id=c.student_id WHERE c.created_at>=w.start_at AND c.created_at<w.end_at`,complaintWindows),
   ]);
 
-  // Turnaround per service
+  const ordersById = new Map(orders.map(o=>[o.id,o]));
   const byServiceMap = new Map<string, typeof orders>();
-  for (const o of orders) { const k = o.service_name || 'Wash & fold'; byServiceMap.set(k, [...(byServiceMap.get(k) ?? []), o]); }
+  for (const {id,service_name} of serviceNames) {
+    const order=ordersById.get(id);
+    if (!order) continue;
+    const group = byServiceMap.get(service_name);
+    if (group) group.push(order); else byServiceMap.set(service_name,[order]);
+  }
   const turnaround = (list: typeof orders) => {
     const readyList = list.filter(o => o.ready_at);
     return {
@@ -859,11 +866,11 @@ router.get('/admin/stats', handle(async (req, res) => {
     .sort((a, b) => (b.taken + b.marked_ready + b.handed_over) - (a.taken + a.marked_ready + a.handed_over));
 
   // Complaints
-  const dayOf = (iso: string) => dayKey(new Date(iso));
+  const dayOf = (iso: string, workspace:number) => inWorkspace(timezones.get(workspace)!,()=>dayKey(new Date(iso)));
   const keys: string[] = [];
   for (let d = q.from; d <= q.to && keys.length < 400; d = addDays(d, 1)) { const b = bucketOf(d, q.by); if (!keys.includes(b)) keys.push(b); }
   const series = new Map(keys.map(k => [k, 0]));
-  for (const c of complaints) { const b = bucketOf(dayOf(c.created_at), q.by); series.set(b, (series.get(b) ?? 0) + 1); }
+  for (const c of complaints) { const b = bucketOf(dayOf(c.created_at,c.workspace_id), q.by); series.set(b, (series.get(b) ?? 0) + 1); }
   const perStudent = new Map<number, { name: string; id_card_no: string; complaints: number }>();
   for (const c of complaints) { const p = perStudent.get(c.student_id) ?? { name: c.name, id_card_no: c.id_card_no, complaints: 0 }; p.complaints++; perStudent.set(c.student_id, p); }
   const categories = new Map<string, number>();
