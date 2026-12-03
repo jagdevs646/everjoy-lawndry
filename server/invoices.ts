@@ -33,6 +33,12 @@ export function invoiceTotals(items: InvoiceItem[], expressFee:number, gstRate:n
   return { subtotal, express_fee:expressFee, gst_rate:gstRate, gst_amount, amount:round2(subtotal + expressFee + gst_amount) };
 }
 
+export function checkQuotedAmount(shown: number | undefined, amount: number) {
+  if (shown !== undefined && round2(shown) !== amount) {
+    throw new HttpError(409, 'The price changed. Review the updated invoice before taking the order.', { code: 'PRICE_CHANGED' });
+  }
+}
+
 /** Persist the line and tax amounts used by the server when the order was placed. */
 export async function saveInvoice(orderId:number, items:InvoiceItem[], totals:ReturnType<typeof invoiceTotals>) {
   for (const [index,item] of items.entries()) {

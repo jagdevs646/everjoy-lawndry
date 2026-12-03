@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { api, Order, Service } from './api';
+import { api, ApiError, Order, Service } from './api';
 import { blankLine, InvoiceItems, InvoiceLine, InvoiceQuote, InvoiceSummary } from './invoice';
 import { plural, requestId, rupees, useFormAction, useLoad, when } from './lib';
 import { CardInput, OpsSettings } from './ops';
@@ -160,6 +160,7 @@ function RetailOrderForm({settings,services,customer,onCreated}:{settings:OpsSet
   const [note,setNote]=useState('');
   const rid=useRef(requestId());
   const pending=useRef(false);
+  const [refreshQuote,setRefreshQuote]=useState(0);
   const {busy,error,submit}=useFormAction();
   const [price,setPrice]=useState<{params:string;quote?:InvoiceQuote;error?:string}>();
   const canQuote=validContact(contact) && (!!customer || (!!lookup && !lookup.error && (!matched || prefilled===matched.mobile))) && items.length>0 && items.every(line=>{
@@ -176,13 +177,22 @@ function RetailOrderForm({settings,services,customer,onCreated}:{settings:OpsSet
       .then(quote=>{if(active)setPrice({params,quote});})
       .catch((e:Error)=>{if(active)setPrice({params,error:e.message});}),200);
     return ()=>{active=false;clearTimeout(timer);};
-  },[params]);
+  },[params,refreshQuote]);
   async function save(e:FormEvent) {
     e.preventDefault();
     if(!validPrice?.quote || pending.current) return;
     pending.current=true;
     try {
-      const order=await submit(()=>api<Order>('/ops/retail/orders',{body:{...JSON.parse(payload),requestId:rid.current}}));
+      const order=await submit(async()=>{
+        try { return await api<Order>('/ops/retail/orders',{body:{...JSON.parse(payload),quotedAmount:validPrice.quote!.amount,requestId:rid.current}}); }
+        catch (e) {
+          if (e instanceof ApiError && e.details?.code==='PRICE_CHANGED') {
+            setPrice(undefined);
+            setRefreshQuote(n=>n+1);
+          }
+          throw e;
+        }
+      });
       if(order) onCreated(order);
     } finally {pending.current=false;}
   }

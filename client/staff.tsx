@@ -245,6 +245,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
   const body = () => ({ studentId:student.id,items,express,acceptExtra,tagNo:tag });
   const quoteKey=JSON.stringify(body());
   const [pricedKey,setPricedKey]=useState('');
+  const [refreshQuote,setRefreshQuote]=useState(0);
   useEffect(()=>{
     let current=true;
     setQuote(null); setOver(null); setQuoteError('');
@@ -259,11 +260,21 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
       });
     },250);
     return ()=>{current=false;clearTimeout(timer);};
-  },[quoteKey,ready,student.status]);
+  },[quoteKey,ready,student.status,refreshQuote]);
 
   const take = async (e: FormEvent) => {
     e.preventDefault();
-    const o = await submit(() => api<Order>('/ops/campus/orders', { body: { ...body(), note, requestId: rid.current } }));
+    const o = await submit(async () => {
+      try {
+        return await api<Order>('/ops/campus/orders', { body: { ...body(), note, quotedAmount:quote?.amount, requestId: rid.current } });
+      } catch (e) {
+        if (e instanceof ApiError && e.details?.code==='PRICE_CHANGED') {
+          setQuote(null);
+          setRefreshQuote(n=>n+1);
+        }
+        throw e;
+      }
+    });
     if (o) { rid.current = requestId(); onCreated(o); }
   };
   const approveNow = async () => {

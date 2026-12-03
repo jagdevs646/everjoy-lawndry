@@ -7,7 +7,7 @@ import { type AuthedRequest, requireRole } from '../auth.js';
 import { zMobile } from './public.js';
 import { orderDetail } from '../queries.js';
 import { cardInUse, checkCard, getSettings, listServices, persistQuotedOrder, readyTime, recordPayment } from '../rules.js';
-import { invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from '../invoices.js';
+import { checkQuotedAmount, invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from '../invoices.js';
 import { openRequest, orderForSign, recordSignoff, statementFor } from '../signoff.js';
 
 export const router = Router();
@@ -17,7 +17,7 @@ const intake = profileInput.extend({
   items:z.array(invoiceItemInput).min(1).max(50).optional(), serviceId:zId.optional(),
   weightKg:itemFields.weightKg, clothesCount:itemFields.clothesCount.optional(), garment:itemFields.garment,
   express:z.boolean().default(false), note:z.string().trim().max(200).default(''), tagNo:z.string().max(60).default(''),
-  paymentMode:z.enum(['CASH','UPI']), paidNow:z.boolean().default(true), requestId:z.string().min(8).max(64).optional(),
+  paymentMode:z.enum(['CASH','UPI']), paidNow:z.boolean().default(true), quotedAmount:z.number().finite().nonnegative().optional(), requestId:z.string().min(8).max(64).optional(),
 });
 type Profile = z.output<typeof profileInput>;
 type Customer = Profile & { user_id:number; account_type:'CUSTOMER'|'GUEST'; active:number; orders:number };
@@ -120,6 +120,7 @@ router.post('/ops/retail/orders',handle(async (req,res)=>{
     }
     const {customer}=await saveCustomer(input,operator);
     const quote=await retailQuote(input,customer);
+    checkQuotedAmount(input.quotedAmount, quote.amount);
     const created=await persistQuotedOrder(operator,quote,input.note||null,input.requestId);
     await saveInvoice(created.id,quote.items,quote);
     await db.run('UPDATE orders SET intake_mode=? WHERE workspace_id=? AND id=?',[input.paymentMode,workspaceId(),created.id]);

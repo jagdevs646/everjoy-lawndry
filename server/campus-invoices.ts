@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthedRequest } from './auth.js';
 import { db } from './db.js';
-import { invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from './invoices.js';
+import { checkQuotedAmount, invoiceItemFor, invoiceItemInput, invoiceTotals, saveInvoice } from './invoices.js';
 import { orderDetail } from './queries.js';
 import { getSettings, listServices, monthUsage, persistQuotedOrder, quote, studentForOrder } from './rules.js';
 import { openRequest, orderForSign } from './signoff.js';
@@ -12,7 +12,7 @@ import { currentWorkspace } from './workspace-context.js';
 const campusInput = z.object({
   studentId: zId, items: z.array(invoiceItemInput).min(1).max(30),
   express: z.boolean().default(false), tagNo:z.string().trim().max(60).default(''),
-  acceptExtra:z.boolean().default(false), note:z.string().trim().max(200).default(''),
+  acceptExtra:z.boolean().default(false), quotedAmount:z.number().finite().nonnegative().optional(), note:z.string().trim().max(200).default(''),
 });
 type CampusInput = z.output<typeof campusInput>;
 
@@ -74,6 +74,7 @@ campusInvoices.post('/orders',handle(async(req,res)=>{
       return {id:existing.id,duplicate:true};
     }
     const q=await campusQuote(input);
+    checkQuotedAmount(input.quotedAmount, q.amount);
     const order=await persistQuotedOrder(actor,q,input.note || null,key);
     await saveInvoice(order.id,q.items,q);
     const sign=await orderForSign(order.id);

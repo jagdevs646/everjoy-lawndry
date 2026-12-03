@@ -1461,6 +1461,9 @@ describe('retail invoices',()=>{
     const preview=await retailPost('ops/retail/quote',body);
     expect(preview.status,preview.body.error).toBe(200);
     expect(preview.body).toMatchObject({subtotal:360,express_fee:20,gst_amount:19,amount:399,clothes_count:6,weight_kg:2});
+    const staleBill=await retailPost('ops/retail/orders',{...body,quotedAmount:390});
+    expect(staleBill.status).toBe(409);
+    expect(staleBill.body.details.code).toBe('PRICE_CHANGED');
     expect(await db.get('SELECT user_id FROM customers WHERE mobile=?',[profile.mobile])).toBeUndefined();
     const bad=await retailPost('ops/retail/orders',{...body,items:[{serviceId:dry.id,garment:'Unknown',clothesCount:1}]});
     expect(bad.status).toBe(422);
