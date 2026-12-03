@@ -1,11 +1,12 @@
 import { currentWorkspace, workspaceId } from '../workspace-context.js';
+import { issueCustomerClaim } from '../customer-accounts.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db, insertId, logActivity, notify } from '../db.js';
 import { AuthedRequest, requireRole } from '../auth.js';
-import { addEvent, cancelOrder, cardInUse, checkHandover, checkCard, isUniqueError, nextFreeCard, correctOrder, createOrder, deliverOrder, getOrderRow, getSettings, listServices, monthUsage, orderInput, planStatus, quote, recordPayment, setStatus } from '../rules.js';
+import { addEvent, cancelOrder, cardInUse, checkHandover, checkCard, isUniqueError, nextFreeCard, correctOrder, createOrder, deliverOrder, getOrderRow, getService, getSettings, listServices, monthUsage, orderInput, planStatus, quote, recordPayment, setStatus } from '../rules.js';
 import { photoUpload, savePhoto } from '../files.js';
 import { checkStudentEmail } from '../otp.js';
 import { COMPLAINT_CATEGORIES } from './student.js';
@@ -239,11 +240,21 @@ router.post('/ops/students/:id/room-change', handle(async (req, res) => {
 
 /* ------------------------------------------------------------------ orders */
 
-router.post('/ops/quote', handle(async (req, res) => res.json(await quote(parse(orderInput, req.body)))));
+async function requireLegacyPricing(serviceId?: number) {
+  if (currentWorkspace().kind === 'RETAIL' || (await getSettings()).gst_rate > 0 || (await getService(serviceId)).garment_rates.length) {
+    throw new HttpError(426, 'Use the invoice screen on the website or rebuild the app to take this order.');
+  }
+}
+
+router.post('/ops/quote', handle(async (req, res) => {
+  const input = parse(orderInput, req.body);
+  await requireLegacyPricing(input.serviceId);
+  res.json(await quote(input));
+}));
 
 router.post('/ops/orders', handle(async (req, res) => {
-  if (currentWorkspace().kind==='RETAIL') throw new HttpError(426,'Use the customer invoice screen on the website or update your app.');
   const input = parse(orderInput, req.body);
+  await requireLegacyPricing(input.serviceId);
   const requestId = parse(z.string().min(8).max(64).optional(), req.body.requestId);
   const created = await createOrder(actor(req).id, input, requestId);
   // The student confirms the drop-off with the code on their phone (not walk-ins: they have no app).
@@ -527,4 +538,8 @@ router.post('/ops/complaints/:id/update', handle(async (req, res) => {
     await logActivity(actor(req).id, 'COMPLAINT_UPDATED', 'complaint', id, `${b.status ?? ''} ${b.message}`.trim());
   });
   res.json(await complaintDetail(id));
+}));
+
+router.post('/ops/customers/:id/claim-code',handle(async (req,res)=>{
+  res.json(await issueCustomerClaim(parse(zId,req.params.id),actor(req).id));
 }));

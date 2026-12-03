@@ -178,7 +178,7 @@ export async function announcementsFor(hostelId: number | null) {
 
 export async function complaintDetail(id: number) {
   const c = await db.get<Record<string, unknown> & { student_id: number; status: string }>(`SELECT c.*, o.order_no, u.name AS student_name, st.id_card_no, h.name AS hostel_name, st.room_no, u.mobile
-    FROM complaints c JOIN users u ON u.id = c.student_id JOIN students st ON st.user_id = c.student_id JOIN hostels h ON h.id = st.hostel_id
+    FROM complaints c JOIN users u ON u.id = c.student_id LEFT JOIN students st ON st.user_id = c.student_id LEFT JOIN hostels h ON h.id = st.hostel_id
     LEFT JOIN orders o ON o.id = c.order_id WHERE c.id = ?`, [id]);
   if (!c) throw new HttpError(404, 'Complaint not found.');
   const updates = await db.all(`SELECT cu.status, cu.message, cu.at, u.name AS by_name, u.role AS by_role FROM complaint_updates cu LEFT JOIN users u ON u.id = cu.by_user WHERE cu.complaint_id = ? ORDER BY cu.id`, [id]);
@@ -201,7 +201,7 @@ export async function listComplaints(f: { studentId?: number; status?: string; q
   }
   const limit = Math.min(Math.max(Math.trunc(Number(f.limit)) || 200, 1), 1000);
   const offset = Math.max(Math.trunc(Number(f.offset)) || 0, 0);
-  const from = `FROM complaints c JOIN users u ON u.id = c.student_id JOIN students st ON st.user_id = c.student_id JOIN hostels h ON h.id = st.hostel_id
+  const from = `FROM complaints c JOIN users u ON u.id = c.student_id LEFT JOIN students st ON st.user_id = c.student_id LEFT JOIN hostels h ON h.id = st.hostel_id
     LEFT JOIN orders o ON o.id = c.order_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
   return db.all(`SELECT c.id, c.category, c.description, c.status, c.photo, c.created_at, c.updated_at, o.order_no, c.order_id,
       u.name AS student_name, st.id_card_no, st.room_no, h.name AS hostel_name,

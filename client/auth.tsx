@@ -26,12 +26,12 @@ export function OtpStep({ start, onDone, onBack }: { start: OtpStart; onDone: (r
   const verify = async (e?: FormEvent) => {
     e?.preventDefault();
     if (reset && pw.next !== pw.again) { setError('The two passwords do not match.'); return; }
-    const r = await submit(() => api<SignedIn>('/auth/otp', { body: { challenge: challenge.challenge, code, ...(reset ? { newPassword: pw.next } : {}) } }));
+    const r = await submit(() => api<SignedIn>('/auth/otp', { workspace: '', body: { challenge: challenge.challenge, code, ...(reset ? { newPassword: pw.next } : {}) } }));
     if (r) onDone(r);
   };
   const again = async () => {
     setError('');
-    const r = await resend.submit(() => api<OtpStart>('/auth/otp/resend', { body: { challenge: challenge.challenge } }), 'New code sent');
+    const r = await resend.submit(() => api<OtpStart>('/auth/otp/resend', { workspace: '', body: { challenge: challenge.challenge } }), 'New code sent');
     if (r) { setChallenge(r); setCode(''); setWait(30); }
   };
   const what = start.purpose === 'LOGIN' ? 'This is a new phone or browser for your account.' : start.purpose === 'CLAIM' ? 'Your account was added by the laundry office.'
@@ -59,7 +59,8 @@ export function OtpStep({ start, onDone, onBack }: { start: OtpStart; onDone: (r
 
 export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
   const [page] = useRoute();
-  const [campusQuestion, setCampusQuestion] = useState(false);
+  const [loginOptions, setLoginOptions] = useState<Info['campuses']>();
+  const [loginWorkspace, setLoginWorkspace] = useState('');
   const [campus, setCampus] = useState(selectedWorkspace);
   const [serverRev, setServerRev] = useState(0);   // bump to reload after the app's server address changes
   const info = useLoad(() => api<Info>('/public/info'), [serverRev,campus]);
@@ -79,21 +80,34 @@ export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
       <main className="public-main">
         <div className="public-brand-mobile"><Brand /></div>
         {isApp && info.error && !info.data && <div className="server-problem"><ErrorNote error={info.error} retry={info.reload} /></div>}
-        {(page === 'register' || page === 'claim' || campusQuestion) && (info.data?.campuses?.length ?? 0) > 1 &&
+        {(page === 'register' || page === 'claim') && (info.data?.campuses?.length ?? 0) > 1 &&
           <Field label="Which university?"><select value={campus || info.data?.campuses?.[0]?.id} onChange={e => { selectWorkspace(e.target.value); setCampus(e.target.value); }}>
             {info.data?.campuses?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select></Field>}
         {page === 'register'
           ? <Register key={campus} info={info.data} onSignedIn={onSignedIn} />
+          : page === 'customer' ? <CustomerRegister onSignedIn={onSignedIn} />
           : page === 'claim' ? <Claim key={campus} onSignedIn={onSignedIn} />
-          : <SignIn onChooseCampus={() => { setCampusQuestion(true); const id = String(info.data?.campuses?.[0]?.id ?? 1); selectWorkspace(id); setCampus(id); }} onSignedIn={onSignedIn} counterHours={info.data?.counter_hours} />}
+          : <SignIn loginOptions={loginOptions} loginWorkspace={loginWorkspace} onSelectWorkspace={setLoginWorkspace} onChooseCampus={retail => {
+              const options = [...(info.data?.campuses ?? []), ...(retail ? [retail] : [])];
+              setLoginOptions(options);
+              setLoginWorkspace(String(options[0]?.id ?? ''));
+            }} onSignedIn={onSignedIn} counterHours={info.data?.counter_hours} />}
         {isApp && canChangeServer && <ServerLine onChanged={() => setServerRev(r => r + 1)} highlight={!!info.error && !info.data} />}
       </main>
     </div>
   );
 }
 
-function SignIn({ onSignedIn, counterHours, onChooseCampus }: { onChooseCampus: () => void; onSignedIn: (u: User) => void; counterHours?: string }) {
+function LoginLocation({ options, value, set }: { options?: Info['campuses']; value: string; set: (id:string)=>void }) {
+  if (!options?.length) return null;
+  return <Field label="Which account location?"><select value={value} onChange={e=>set(e.target.value)}>
+    {options.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+  </select></Field>;
+}
+
+function SignIn({ onSignedIn, counterHours, onChooseCampus, loginOptions, loginWorkspace, onSelectWorkspace }: {
+  onChooseCampus: (retail?: {id:number;name:string}) => void; loginOptions?: Info['campuses']; loginWorkspace: string; onSelectWorkspace: (id:string)=>void; onSignedIn: (u: User) => void; counterHours?: string }) {
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState<OtpStart | null>(null);
@@ -101,18 +115,19 @@ function SignIn({ onSignedIn, counterHours, onChooseCampus }: { onChooseCampus: 
   const { busy, error, submit: send } = useFormAction();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await send(() => api<SignedIn | OtpStart>('/auth/login', { body: { loginId, password } }).catch((e: ApiError) => { if (e.details?.code === 'CHOOSE_CAMPUS') onChooseCampus(); throw e; }));
+    const r = await send(() => api<SignedIn | OtpStart>('/auth/login', { body: { loginId, password }, workspace: loginWorkspace }).catch((e: ApiError) => { if (e.details?.code === 'CHOOSE_CAMPUS') onChooseCampus(e.details.retail); throw e; }));
     if (!r) return;
     if ('otp_required' in r) { setOtp(r); return; }
     onSignedIn(r.user);
   };
   if (otp) return <OtpStep start={otp} onDone={r => { if (otp.purpose === 'RESET') toast('New password saved'); onSignedIn(r.user); }} onBack={() => { setOtp(null); setPassword(''); }} />;
-  if (forgot) return <Forgot loginId={loginId} counterHours={counterHours} onCode={o => { setForgot(false); setOtp(o); }} onBack={() => setForgot(false)} />;
+  if (forgot) return <Forgot loginId={loginId} loginWorkspace={loginWorkspace} loginOptions={loginOptions} onSelectWorkspace={onSelectWorkspace} onChooseCampus={onChooseCampus} counterHours={counterHours} onCode={o => { setForgot(false); setOtp(o); }} onBack={() => setForgot(false)} />;
   return (
     <form className="auth-card" onSubmit={submit} noValidate>
       <h1>Sign in</h1>
-      <p className="lede">Students use their ID card number. Staff use their username.</p>
-      <Field label="ID card no. or username">
+      <p className="lede">Use your mobile number for a customer account, your ID card number for a student account, or your staff username.</p>
+      <LoginLocation options={loginOptions} value={loginWorkspace} set={onSelectWorkspace}/>
+      <Field label="Mobile, ID card no. or username">
         <input value={loginId} onChange={e => setLoginId(e.target.value)} autoComplete="username" autoCapitalize="characters" spellCheck={false} required autoFocus />
       </Field>
       <Field label="Password">
@@ -120,34 +135,74 @@ function SignIn({ onSignedIn, counterHours, onChooseCampus }: { onChooseCampus: 
       </Field>
       {error && <ErrorNote error={error} />}
       <Button tone="primary" size="lg" block busy={busy} disabled={!loginId || !password}>Sign in</Button>
-      <p className="auth-alt">New to Everjoy? <a href="#/register">Register with your ID card</a><br /><a href="#/claim">Have a claim code?</a></p>
+      <p className="auth-alt">New to Everjoy? <a href="#/register">Register with your ID card</a><br /><a href="#/claim">Have a claim code?</a><br /><a href="#/customer">Not a student? Create a customer account</a></p>
       <p className="auth-foot"><a href="guide/students.html">New to Everjoy? Read the student guide</a></p>
       {!isApp && <p className="auth-foot"><a href="/download.html">Get the app for Android or iPhone</a></p>}
-      <p className="auth-foot"><button type="button" className="link-btn inline" onClick={() => setForgot(true)}>Forgot your password?</button> Students can reset it with a code from their university email. Staff, or anyone without an email on file, ask at the laundry counter{counterHours ? ` (${counterHours})` : ''} or the admin.</p>
+      <p className="auth-foot"><button type="button" className="link-btn inline" onClick={() => setForgot(true)}>Forgot your password?</button> Use an email code to reset a student or customer password. Staff and people without email access can ask at the laundry counter{counterHours ? ` (${counterHours})` : ''} or the admin.</p>
     </form>
   );
 }
 
 /** Forgot password: a code goes to the student's university email, then they choose a new password. */
-function Forgot({ loginId, counterHours, onCode, onBack }: { loginId: string; counterHours?: string; onCode: (o: OtpStart) => void; onBack: () => void }) {
+function Forgot({ loginId, counterHours, onCode, onBack, loginWorkspace, loginOptions, onSelectWorkspace, onChooseCampus }: { loginId: string; loginWorkspace:string; loginOptions?:Info['campuses']; onSelectWorkspace:(id:string)=>void; onChooseCampus:(retail?:{id:number;name:string})=>void; counterHours?: string; onCode: (o: OtpStart) => void; onBack: () => void }) {
   const [id, setId] = useState(loginId);
   const { busy, error, submit } = useFormAction();
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await submit(() => api<OtpStart>('/auth/forgot', { body: { loginId: id } }));
+    const r = await submit(() => api<OtpStart>('/auth/forgot', { workspace:loginWorkspace, body: { loginId: id } }).catch((err:ApiError)=>{ if (err.details?.code === 'CHOOSE_CAMPUS') onChooseCampus(err.details.retail); throw err; }));
     if (r) onCode(r);
   };
   return (
     <form className="auth-card" onSubmit={send} noValidate>
       <button type="button" className="auth-back" onClick={onBack}><Icon name="back" size={18} />Sign in</button>
       <h1>Forgot password</h1>
-      <p className="lede">Students: we email a code to your university email. Then you choose a new password.</p>
-      <Field label="ID card no."><input value={id} onChange={e => setId(e.target.value)} autoCapitalize="characters" spellCheck={false} autoFocus /></Field>
+      <p className="lede">Enter your customer mobile number or student ID. We’ll email a code to the address on your account.</p>
+      <LoginLocation options={loginOptions} value={loginWorkspace} set={onSelectWorkspace}/>
+      <Field label="Mobile or ID card no."><input value={id} onChange={e => setId(e.target.value)} autoCapitalize="characters" spellCheck={false} autoFocus /></Field>
       {error && <ErrorNote error={error} />}
       <Button tone="primary" size="lg" block busy={busy} disabled={!id.trim()}>Email me a code</Button>
       <p className="auth-foot">No email on your account, or you are staff? Ask at the laundry counter{counterHours ? ` (${counterHours})` : ''}: staff or the admin can give you a temporary password.</p>
     </form>
   );
+}
+
+function CustomerRegister({ onSignedIn }: { onSignedIn: (user: User) => void }) {
+  const [draft, setDraft] = useState({ name: '', mobile: '', email: '', address: '', password: '', repeat: '', claimCode: '' });
+  const [claimRequired, setClaimRequired] = useState(false);
+  const [otp, setOtp] = useState<OtpStart | null>(null);
+  const { busy, error, setError, submit } = useFormAction();
+  function field(key: keyof typeof draft, value: string) {
+    setDraft(f => ({ ...f, [key]: value }));
+    if (key === 'mobile') setClaimRequired(false);
+  }
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (draft.password !== draft.repeat) { setError('The two passwords do not match.'); return; }
+    const {repeat, ...body} = draft;
+    const result = await submit(() => api<SignedIn | OtpStart>('/auth/customer-signup', { body, workspace: '' }).catch((err: ApiError) => {
+      if (err.details?.code === 'CUSTOMER_CLAIM_REQUIRED') setClaimRequired(true);
+      throw err;
+    }));
+    if (!result) return;
+    if ('otp_required' in result) setOtp(result);
+    else onSignedIn(result.user);
+  }
+  if (otp) return <OtpStep start={otp} onDone={result => onSignedIn(result.user)} onBack={() => setOtp(null)} />;
+  return <form className="auth-card" onSubmit={save}>
+    <a className="auth-back" href="#/"><Icon name="back" size={18} />Sign in</a>
+    <h1>Create a customer account</h1>
+    <Field label="Full name"><input required maxLength={80} autoComplete="name" value={draft.name} onChange={e => field('name',e.target.value)} /></Field>
+    <Field label="Mobile number" hint="Use this number to sign in."><input required type="tel" inputMode="tel" autoComplete="tel" placeholder="10-digit mobile number" value={draft.mobile} onChange={e => field('mobile',e.target.value)} /></Field>
+    <Field label="Email"><input required type="email" autoComplete="email" value={draft.email} onChange={e => field('email',e.target.value)} /></Field>
+    <Field label="Address"><textarea required minLength={3} maxLength={300} autoComplete="street-address" value={draft.address} onChange={e => field('address',e.target.value)} /></Field>
+    <div className="field-row">
+      <Field label="Password" hint="At least 6 characters"><input required type="password" minLength={6} maxLength={100} autoComplete="new-password" value={draft.password} onChange={e => field('password',e.target.value)} /></Field>
+      <Field label="Repeat password"><input required type="password" autoComplete="new-password" value={draft.repeat} onChange={e => field('repeat',e.target.value)} /></Field>
+    </div>
+    {claimRequired && <Field label="Claim code from the counter" hint="Ask staff for the code that links your previous orders."><input required autoFocus autoComplete="one-time-code" value={draft.claimCode} onChange={e => field('claimCode',e.target.value)} /></Field>}
+    {error && <ErrorNote error={error}/>}
+    <Button tone="primary" size="lg" block busy={busy}>Create account</Button>
+  </form>;
 }
 
 function Claim({ onSignedIn }: { onSignedIn: (user: User) => void }) {

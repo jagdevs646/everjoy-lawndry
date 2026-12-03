@@ -33,4 +33,10 @@ it('prices a campus basket with one free allowance, one express fee and a garmen
   expect(retry.body.id).toBe(saved.body.id);
   expect((await db.all('SELECT amount FROM invoice_items WHERE order_id=? ORDER BY line_no',[saved.body.id])).map(row=>row.amount)).toEqual([0,10,120]);
   expect(saved.body.amount).toBe(157.5);
+  const legacy={studentId:student!.id,serviceId:wash,weightKg:1,clothesCount:2};
+  await post('/ops/quote',legacy).expect(426);
+  await post('/ops/orders',legacy).expect(426);
+  await agent.put('/api/admin/settings').set('x-ej','1').send({gst_rate:0}).expect(200);
+  await post('/ops/quote',{...legacy,serviceId:dry}).expect(426);
+  await post('/ops/quote',legacy).expect(200);
 });

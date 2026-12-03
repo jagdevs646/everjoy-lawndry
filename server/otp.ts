@@ -47,7 +47,7 @@ async function countSend(email: string, purpose: Purpose) {
     [nowIso().slice(0, 10), purpose === 'LOGIN' ? 'LOGIN' : 'OTHER']);
 }
 
-export type Purpose = 'LOGIN' | 'CLAIM' | 'SIGNUP' | 'EMAIL' | 'RESET';
+export type Purpose = 'CUSTOMER_SIGNUP' | 'LOGIN' | 'CLAIM' | 'SIGNUP' | 'EMAIL' | 'RESET';
 type Challenge = { id: string; purpose: Purpose; user_id: number | null; email: string; code_hash: string; payload: string | null; attempts: number; sends: number; last_sent_at: string; expires_at: string };
 
 const CODE_TTL_MS = 10 * 60_000;

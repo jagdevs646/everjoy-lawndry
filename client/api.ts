@@ -1,7 +1,7 @@
 import { apiUrl, authHeaders, bumpSession, clearExportsFolder, EXPORTS_DIR, getToken, isApp, serverAddress, sessionGeneration, setDeviceToken, setToken } from './platform';
 
 export type Role = 'ADMIN' | 'STAFF' | 'STUDENT';
-export type User = { id: number; role: Role; name: string; login_id: string; must_change_password: boolean; complete_profile?: boolean; student_status?: string };
+export type User = { id: number; role: Role; account_type?: 'MEMBER' | 'CUSTOMER'; name: string; login_id: string; must_change_password: boolean; complete_profile?: boolean; student_status?: string };
 export type OrderStatus = 'RECEIVED' | 'WASHING' | 'READY' | 'DELIVERED' | 'CANCELLED';
 export type Order = {
   id: number; order_no: string; student_id?: number; student_name?: string; id_card_no?: string; hostel_name: string; room_no: string; mobile?: string;
@@ -45,7 +45,7 @@ export type Plan = { hosteler: boolean; label: string };
 export type Service = { garment_rates?: { name:string; rate:number }[]; id: number; name: string; unit: 'KG' | 'PIECE'; rate: number; hosteler_rate: number; uses_allowance: number; active: number; sort: number };
 export type PaymentInfo = { upi_id: string; upi_name: string; has_upi_qr: boolean };
 /** The server asks for the code it emailed before signing in. */
-export type OtpStart = { otp_required: true; challenge: string; email_hint: string; purpose: 'LOGIN' | 'CLAIM' | 'SIGNUP' | 'EMAIL' | 'RESET' };
+export type OtpStart = { otp_required: true; challenge: string; email_hint: string; purpose: 'LOGIN' | 'CLAIM' | 'SIGNUP' | 'EMAIL' | 'RESET' | 'CUSTOMER_SIGNUP' };
 export type SignedIn = { user: User; claimed?: boolean };
 export type Usage = { month: string; orders: number; kg: number; active: number; order_limit: number; kg_limit: number; kg_left: number | null; orders_left: number | null };
 export type Hostel = { id: number; name: string; active?: number; students?: number };
@@ -65,9 +65,13 @@ export const onSignedOut = (fn: () => void) => { listeners.add(fn); return () =>
 
 const noServer = () => new ApiError(0, 'This app has no laundry server address yet. Set it on the sign-in screen, or ask the laundry office.');
 
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; form?: FormData; as?: 'blob' } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; form?: FormData; as?: 'blob'; workspace?: string } = {}): Promise<T> {
   if (isApp && !serverAddress()) throw noServer();
   const headers = authHeaders();
+  if (init.workspace !== undefined) {
+    if (init.workspace) headers['x-ej-workspace'] = init.workspace;
+    else delete headers['x-ej-workspace'];
+  }
   let body: BodyInit | undefined;
   if (init.form) body = init.form;
   else if (init.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(init.body); }
@@ -95,7 +99,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   const data = await res.json();
   // A successful sign-in, sign-up, email code or password change starts a new session (new cookie or token).
   // "Check your email for a code" is not a session yet.
-  if (/^\/auth\/(login|signup|password|otp|claim\/password)$/.test(path) && data && !data.otp_required) {
+  if (/^\/auth\/(login|signup|customer-signup|password|otp|claim\/password)$/.test(path) && data && !data.otp_required) {
     if (isApp && typeof data.token === 'string') await setToken(data.token);
     else bumpSession();
     if (isApp && typeof data.deviceToken === 'string') await setDeviceToken(data.deviceToken);

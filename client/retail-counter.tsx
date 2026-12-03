@@ -1,3 +1,4 @@
+import { CustomerClaimButton } from './customer-claim';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError, Order, Service } from './api';
 import { blankLine, InvoiceItems, InvoiceLine, InvoiceQuote, InvoiceSummary } from './invoice';
@@ -109,6 +110,7 @@ function CustomerProfile({selected,close,openOrder}:{selected:Customer;close:()=
       <div><dt>Account</dt><dd>{selected.account_type==='CUSTOMER'?'Registered customer':'Unregistered customer'}</dd></div>
     </dl>
     <h2>Order history</h2>
+    {selected.account_type==='GUEST' && <CustomerClaimButton key={selected.user_id} id={selected.user_id}/>}
     {!history.data ? history.error ? <ErrorNote error={history.error} retry={history.reload}/> : <Loading/> :
       history.data.rows.length ? <ul className="suggest">{history.data.rows.map(o=><li key={o.id}><button onClick={()=>openOrder(o.id)}>
         <b>{o.order_no}</b><span>{when(o.received_at,'date')} · {rupees(o.amount)}</span><StatusPill status={o.status}/></button></li>)}</ul>

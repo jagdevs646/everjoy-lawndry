@@ -23,10 +23,10 @@ document.documentElement.dataset.device = isApp ? 'app' : 'web';
 const StaffApp = lazy(() => import('./staff').then(m => ({ default: m.StaffApp })));
 const AdminApp = lazy(() => import('./admin').then(m => ({ default: m.AdminApp })));
 
-type Theme = 'public' | 'student' | 'staff' | 'admin';
-const THEME_COLOR: Record<Theme, string> = { public: '#EAF2FB', student: '#EAF2FB', staff: '#1F2327', admin: '#5C1F2E' };
+type Theme = 'public' | 'student' | 'customer' | 'staff' | 'admin';
+const THEME_COLOR: Record<Theme, string> = { public: '#EAF2FB', student: '#EAF2FB', customer: '#DAEEE8', staff: '#1F2327', admin: '#5C1F2E' };
 /** Status-bar icon colour per theme: light icons on dark bars. */
-const DARK_BAR: Record<Theme, boolean> = { public: false, student: false, staff: true, admin: false };
+const DARK_BAR: Record<Theme, boolean> = { public: false, student: false, customer: false, staff: true, admin: false };
 
 function useTheme(theme: Theme) {
   useEffect(() => {
@@ -114,7 +114,7 @@ function App() {
 
   const toggleCounter = (on: boolean) => { sessionStorageSet('ej-counter', on ? '1' : '0'); setCounterMode(on); window.location.hash = '/'; };
 
-  const theme: Theme = !user || user.must_change_password ? (user?.role === 'STAFF' ? 'staff' : user?.role === 'ADMIN' ? 'admin' : 'public')
+  const theme: Theme = user?.account_type === 'CUSTOMER' ? 'customer' : !user || user.must_change_password ? (user?.role === 'STAFF' ? 'staff' : user?.role === 'ADMIN' ? 'admin' : 'public')
     : user.role === 'STUDENT' ? 'student' : user.role === 'STAFF' || counterMode ? 'staff' : 'admin';
   useTheme(theme);
 
