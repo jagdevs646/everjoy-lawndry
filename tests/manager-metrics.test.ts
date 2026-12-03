@@ -130,3 +130,46 @@ describe('manager reports',()=>{
     expect(all.month.orders).toBe(a.month.orders+b.month.orders+store.month.orders);
   });
 });
+
+describe('Office queue and shift workflows', () => {
+  it('matches attention counts with workspace-specific queues', async () => {
+    const overview = (await query('overview', -1).expect(200)).body;
+    const campus = overview.attentionByWorkspace.find((row: { code: string }) => row.code === 'CAMPUS');
+    const aged = (await admin.get('/api/ops/orders?status=AGED_READY').set('x-ej-workspace','1').expect(200)).body;
+    expect(aged.total).toBe(campus.open.uncollected);
+    expect(aged.rows.map((row: { order_no: string }) => row.order_no)).toEqual(['REPORT-MID']);
+    const pending = (await admin.get('/api/ops/students?status=PENDING').set('x-ej-workspace',String(campusB)).expect(200)).body;
+    expect(pending.total).toBe(overview.open.pending_students);
+    expect(pending.rows[0].name).toBe('Second campus student');
+  });
+
+  it('snapshots dated receipts and records review and revision history', async () => {
+    const from = at(2), to = new Date(Date.parse(from) + 3600_000).toISOString();
+    await db.run('UPDATE orders SET paid_at=? WHERE order_no=?', [from, 'REPORT-CASH']);
+    await db.run('UPDATE orders SET paid_at=? WHERE order_no=?', [from, 'REPORT-CANCELLED']);
+    const report = await query('report', 1).expect(200);
+    expect(report.body.receipts).toMatchObject({ cash: 145, upi: 0, retained: 25 });
+    const base = { from, to, opening: 100, cashIn: 0, cashOut: 10, counted: 230, verifiedUpi: 0 };
+    const post = (scope: number, path: string, body: object) =>
+      admin.post('/api/' + path).set('x-ej','1').set('x-ej-workspace',String(scope)).send(body);
+    const requestId = crypto.randomUUID();
+    await post(1, 'ops/shift-closes', { ...base, requestId }).expect(400);
+    const first = (await post(1, 'ops/shift-closes', { ...base, requestId, note: 'Cash short ₹5' }).expect(201)).body.id;
+    const again = (await post(1, 'ops/shift-closes', { ...base, requestId, note: 'Cash short ₹5' }).expect(200)).body;
+    expect(again.id).toBe(first);
+    await post(1, 'ops/shift-closes', { ...base, requestId: crypto.randomUUID(), note: 'Duplicate shift' }).expect(409);
+    await post(retail, `admin/shift-closes/${first}/review`, { state: 'ACCEPTED' }).expect(404);
+    await post(-1, `admin/shift-closes/${first}/review`, { state: 'ACCEPTED' }).expect(409);
+    await post(1, `admin/shift-closes/${first}/review`, { state: 'RETURNED', note: 'Recount drawer' }).expect(204);
+    const next = (await post(1, 'ops/shift-closes', { ...base, counted: 235, note: 'Recorded a cash movement', requestId: crypto.randomUUID(), revisionOf: first }).expect(201)).body.id;
+    await post(1, `admin/shift-closes/${next}/review`, { state: 'ACCEPTED' }).expect(204);
+    const list = (await admin.get('/api/admin/shift-closes').set('x-ej-workspace','-1').expect(200)).body.rows;
+    expect(list).toMatchObject([
+      { id: next, revision_of: first, state: 'ACCEPTED', recorded_cash: 145, counted: 235 },
+      { id: first, state: 'RETURNED', superseded: 1, recorded_cash: 145, counted: 230 },
+    ]);
+    expect((await admin.get('/api/admin/shift-closes').set('x-ej-workspace',String(retail)).expect(200)).body.rows).toEqual([]);
+    const backup = (await admin.get('/api/admin/backup?scope=selected').set('x-ej-workspace','1').expect(200)).body;
+    expect(backup.tables.shift_closes).toHaveLength(2);
+  });
+});

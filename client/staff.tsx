@@ -1,3 +1,4 @@
+import { CounterShiftClose } from './shift-close';
 import { OfficeStudentForm, type ClaimCode } from './add-student';
 import { InvoiceItems, InvoiceSummary, blankLine, type InvoiceLine, type InvoiceQuote } from './invoice';
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
@@ -57,6 +58,7 @@ function CounterWorkspace({ user, onSignOut, onUser, onAdmin, locationPicker, re
   const [orderId, setOrderId] = useState<number | null>(null);
   const [studentId, setStudentId] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
+  const [shiftOpen, setShiftOpen] = useState(false);
   const [retailOrder,setRetailOrder]=useState<Order|null>(null);
   const s = sum.data;
   useScrollTop(page);
@@ -119,12 +121,14 @@ function CounterWorkspace({ user, onSignOut, onUser, onAdmin, locationPicker, re
       </nav>
       {orderId && <OrderSheet id={orderId} isAdmin={isAdmin} payFirst={s?.settings.pay_before_pickup ?? true} close={() => setOrderId(null)} onChanged={refresh} />}
       {studentId && <StudentSheet id={studentId} isAdmin={isAdmin} close={() => setStudentId(null)} onChanged={refresh} onOpenOrder={id => { setStudentId(null); setOrderId(id); }} />}
+      {shiftOpen && <CounterShiftClose close={() => setShiftOpen(false)} />}
       {menu && (
         <Sheet title={user.name} onClose={() => setMenu(false)} size="sm">
           <div className="stack">
             <p className="muted">Signed in as {user.login_id}</p>
             <details className="pw-details"><summary>Change password</summary><ChangePassword user={user} onDone={u => { onUser(u); setMenu(false); }} /></details>
             <a className="btn btn-quiet btn-block" href="guide/staff.html"><Icon name="help" size={18} />Guide for staff and admin</a>
+            <Button block icon="rupee" onClick={() => { setMenu(false); setShiftOpen(true); }}>Close shift</Button>
             {onAdmin && <Button block icon="chart" onClick={() => { setMenu(false); onAdmin(); }}>Back to admin office</Button>}
             <Button block tone="danger" icon="logout" onClick={onSignOut}>Sign out</Button>
           </div>

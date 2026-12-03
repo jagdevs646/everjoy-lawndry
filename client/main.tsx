@@ -107,12 +107,18 @@ function App() {
     clearOfflineCopies();
     setUnreachable(false);
     sessionStorageSet('ej-counter', '0');
+    sessionStorageSet('ej-office-return', '');
     setCounterMode(false);
     window.location.hash = '/';
     setUser(null);
   }, [setUser]);
 
-  const toggleCounter = (on: boolean) => { sessionStorageSet('ej-counter', on ? '1' : '0'); setCounterMode(on); window.location.hash = '/'; };
+  const toggleCounter = (on: boolean) => {
+    if (on) sessionStorageSet('ej-office-return', window.location.hash);
+    sessionStorageSet('ej-counter', on ? '1' : '0');
+    setCounterMode(on);
+    window.location.hash = on ? '/' : sessionStorageGet('ej-office-return') || '/';
+  };
 
   const theme: Theme = user?.account_type === 'CUSTOMER' ? 'customer' : !user || user.must_change_password ? (user?.role === 'STAFF' ? 'staff' : user?.role === 'ADMIN' ? 'admin' : 'public')
     : user.role === 'STUDENT' ? 'student' : user.role === 'STAFF' || counterMode ? 'staff' : 'admin';

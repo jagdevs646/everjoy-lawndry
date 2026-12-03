@@ -1,3 +1,4 @@
+import { receiptsForDates } from '../receipts.js';
 import { upiRecipientFromPng } from '../upi.js';
 import { currentWorkspace, outsideWorkspace, workspaceId, scopeFilter, inWorkspace } from '../workspace-context.js';
 import { assignStaff } from '../workspaces.js';
@@ -17,8 +18,8 @@ import { photoUpload, savePhoto } from '../files.js';
 import { readUpload, writeXlsx, XLSX_TYPE } from '../sheets.js';
 import { mailConfigured } from '../mail.js';
 import { checkStudentEmail } from '../otp.js';
-import { announcementsFor, listOrders } from '../queries.js';
-import { addDays, dayKey, handle, HttpError, likeContains, localDateTimeIso, nowIso, parse, weekStart, zDate, zId, zText, awaitingSql } from '../util.js';
+import { announcementsFor, listOrders, orderQueueTotal } from '../queries.js';
+import { addDays, dayKey, handle, HttpError, likeContains, localDateTimeIso, nowIso, parse, weekStart, zDate, zId, zText } from '../util.js';
 import { normaliseLogin, zIdCard, zMobile, zPassword, zRoom } from './public.js';
 import { tempPassword, tempPasswordExpiry } from './ops.js';
 import { claimHash } from './public.js';
@@ -49,6 +50,21 @@ async function together<T extends Record<string, unknown>>(o: T): Promise<{ [K i
 
 /* ---------------------------------------------------------------- overview */
 
+function attentionTotals(instant: string) {
+  return together({
+    in_progress: one(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('RECEIVED','WASHING')`),
+    ready: one(`SELECT COUNT(*) AS c FROM orders WHERE status = 'READY'`),
+    late: orderQueueTotal({ status: 'LATE' }, instant),
+    uncollected: orderQueueTotal({ status: 'AGED_READY' }, instant),
+    dues: orderQueueTotal({ payment: 'DUE' }, instant, true),
+    pending_students: one("SELECT COUNT(*) AS c FROM students WHERE status = 'PENDING' AND kind != 'WALKIN' AND left_at IS NULL"),
+    complaints: one(`SELECT COUNT(*) AS c FROM complaints WHERE status != 'RESOLVED'`),
+    // Drop-offs the student has not confirmed for over 12 hours, and ones they dispute.
+    unsigned: orderQueueTotal({ status: 'AGED_UNSIGNED' }, instant),
+    disputed: orderQueueTotal({ status: 'DISPUTED' }, instant),
+  });
+}
+
 router.get('/admin/overview', handle(async (_req, res) => {
   const now = new Date();
   const today = dayKey(now);
@@ -61,18 +77,10 @@ router.get('/admin/overview', handle(async (_req, res) => {
     hostels: db.all(`SELECT hostel_name AS name, COUNT(*) AS orders, ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1) AS kg FROM orders
       WHERE month_key = ? AND status != 'CANCELLED' AND customer_type='STUDENT' GROUP BY hostel_name ORDER BY orders DESC`, [month]),
     settings: getSettings(),
-    open: together({
-      in_progress: one(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('RECEIVED','WASHING')`),
-      ready: one(`SELECT COUNT(*) AS c FROM orders WHERE status = 'READY'`),
-      late: one(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('RECEIVED','WASHING') AND expected_at < ?`, nowIso()),
-      uncollected: one(`SELECT COUNT(*) AS c FROM orders WHERE status = 'READY' AND ready_at < ?`, new Date(Date.now() - 3 * 86400_000).toISOString()),
-      dues: one(`SELECT COALESCE(SUM(amount), 0) AS c FROM orders WHERE payment_status = 'DUE' AND status != 'CANCELLED'`),
-      pending_students: one(`SELECT COUNT(*) AS c FROM students WHERE status = 'PENDING'`),
-      complaints: one(`SELECT COUNT(*) AS c FROM complaints WHERE status != 'RESOLVED'`),
-      // Drop-offs the student has not confirmed for over 12 hours, and ones they dispute.
-      unsigned: one(`SELECT COUNT(*) AS c FROM orders WHERE ${awaitingSql()} AND dropoff_ack IS NULL AND received_at < ?`, new Date(Date.now() - 12 * 3600_000).toISOString()),
-      disputed: one(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('RECEIVED','WASHING','READY') AND dropoff_ack = 'DISPUTED'`),
-    }),
+    open: attentionTotals(now.toISOString()),
+    attentionByWorkspace: workspaceId() > 0 ? Promise.resolve([]) : Promise.all(places.map(place =>
+      inWorkspace(place, async () => ({ code: place.code, name: place.name, open: await attentionTotals(now.toISOString()) }))
+    )),
     totals: together({
       students: one(`SELECT (SELECT COUNT(*) FROM students WHERE status='ACTIVE' AND kind!='WALKIN' AND left_at IS NULL) + (SELECT COUNT(*) FROM customers) AS c`),
       staff: one(`SELECT COUNT(*) AS c FROM users WHERE role = 'STAFF' AND active = 1`),
@@ -90,6 +98,7 @@ router.get('/admin/overview', handle(async (_req, res) => {
   res.json({
     ...d.volumes,
     open: d.open,
+    attentionByWorkspace: d.attentionByWorkspace,
     totals: d.totals,
     days,
     hostels: d.hostels,
@@ -264,6 +273,7 @@ router.get('/admin/report', handle(async (req, res) => {
         COALESCE(ROUND(CAST(SUM(extra_kg) AS NUMERIC), 2), 0) AS extra_kg, COUNT(CASE WHEN service='EXPRESS' THEN 1 END) AS express
       FROM orders WHERE ${w}`, p),
     money: moneyReport(r.from,r.to),
+    receipts: officePlaces().then(places => receiptsForDates(places, r.from, r.to)),
     byService: db.all(`WITH ${reportLines}
       SELECT l.service_name AS name, COUNT(DISTINCT o.id) AS orders, SUM(l.clothes_count) AS clothes,
         ROUND(CAST(SUM(l.weight_kg) AS NUMERIC), 2) AS kg,
@@ -289,8 +299,12 @@ const ackText = (ack: unknown, at: unknown) => {
 
 /** Excel export that mirrors the old paper register, one row per order. */
 router.get('/admin/export', handle(async (req, res) => {
-  const r = parse(range, req.query);
-  const { rows } = await listOrders({ from: r.from, to: r.to, status: r.status || undefined, hostel: r.hostel || undefined, payment: r.payment || undefined, customerType:r.customerType, limit: 5000 });
+  const r = parse(z.object({
+    from: zDate.optional(), to: zDate.optional(), status: z.string().optional(), hostel: z.string().optional(),
+    payment: z.string().optional(), customerType: z.enum(['STUDENT','NON_STUDENT']).optional(), q: z.string().max(200).optional(),
+  }).refine(r => !r.from || !r.to || r.from <= r.to, 'Start date must be before end date'), req.query);
+  const { rows, total } = await listOrders({ ...r, limit: 5000 });
+  if (total > 5000) throw new HttpError(400, 'More than 5,000 rows match. Narrow the range before exporting.');
   if (!rows.length) throw new HttpError(404, 'No orders match these filters.');
   const t = (v: unknown) => (v ? new Date(String(v)).toLocaleString('en-IN', { timeZone: currentWorkspace().timezone, dateStyle: 'medium', timeStyle: 'short' }) : '');
   const sheet = (rows as Record<string, unknown>[]).reverse().map(o => ({
@@ -321,6 +335,7 @@ router.get('/admin/export', handle(async (req, res) => {
     'Amount (₹)': o.amount,
     'Payment': o.payment_status,
     'Paid Via': o.paid_method ?? '',
+    'Payment recorded at': t(o.paid_at),
     'Note': [o.note, o.cancel_reason].filter(Boolean).join(' · '),
   }));
   const header = Object.keys(sheet[0]);
@@ -330,6 +345,12 @@ router.get('/admin/export', handle(async (req, res) => {
     WHERE i.order_id IN (${orderIds.map(() => '?').join(',')}) ORDER BY o.id,i.line_no`,orderIds);
   const sheets: Parameters<typeof writeXlsx>[0] = [
     { name: 'Register', header, rows: sheet.map(o => header.map(k => (o as Record<string, unknown>)[k])) },
+    { name: 'Scope and filters', header: ['Field', 'Value'], rows: [
+      ['Workspace', currentWorkspace().name], ['Received from', r.from || 'Any date'],
+      ['Received through', r.to || 'Any date'], ['Orders', rows.length],
+      ['Time zone for displayed timestamps', currentWorkspace().timezone],
+      ...Object.entries(r).filter(([key]) => key !== 'from' && key !== 'to'),
+    ] },
   ];
   if(lineItems.length) sheets.push({
     name:'Invoice items',
@@ -339,7 +360,7 @@ router.get('/admin/export', handle(async (req, res) => {
   const buf = await writeXlsx(sheets);
   await logActivity(actor(req).id, 'EXPORTED', 'report', null, `${r.from} → ${r.to} · ${rows.length} orders`);
   res.setHeader('Content-Type', XLSX_TYPE);
-  res.setHeader('Content-Disposition', `attachment; filename="everjoy-register-${r.from}-to-${r.to}.xlsx"`);
+  res.setHeader('Content-Disposition', `attachment; filename="everjoy-register-${currentWorkspace().code}-${r.from || 'all'}-to-${r.to || 'latest'}.xlsx"`);
   res.send(buf);
 }));
 

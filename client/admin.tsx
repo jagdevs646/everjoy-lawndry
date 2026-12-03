@@ -4,6 +4,7 @@ import { Announcement, api, ApiError, blobUrl, Complaint, download, saveDownload
 import { ManagerStats } from './manager-stats';
 import { Campuses, ScopePicker, officeScopes, officeLink, type Place } from './workspaces';
 import { selectedWorkspace, selectWorkspace } from './platform';
+import { ShiftCloses } from './shift-close';
 import { CustomersList } from './retail-counter';
 import { ChangePassword } from './auth';
 import { ago, kg, planPeriod, plural, rupees, shiftDay, toast, todayKey, useAction, useFormAction, useLoad, useRoute, useScrollTop, when } from './lib';
@@ -15,6 +16,7 @@ type Overview = {
   today: { orders: number; kg: number; delivered: number };
   month: { orders: number; kg: number; revenue: number; students: number };
   open: { in_progress: number; ready: number; late: number; uncollected: number; dues: number; pending_students: number; complaints: number; unsigned?: number; disputed?: number };
+  attentionByWorkspace?: { code: string; name: string; open: Overview['open'] }[];
   totals: { students: number; staff: number };
   days: { day: string; orders: number; kg: number }[];
   hostels: { name: string; orders: number; kg: number }[];
@@ -48,20 +50,42 @@ function useTableLabels(root: React.RefObject<HTMLElement | null>) {
 
 /** Bottom tab bar on phones: the pages used most; "More" opens the full menu. */
 const PHONE_TABS = ['', 'register', 'students', 'complaints'];
+const PORTFOLIO_TABS = ['', 'stats', 'reports', 'campuses'];
 
 const NAV: { key: string; label: string; icon: IconName }[] = [
-  { key: '', label: 'Overview', icon: 'chart' },
-  { key: 'register', label: 'Register', icon: 'list' },
+  { key: '', label: 'Home', icon: 'chart' },
+  { key: 'register', label: 'Orders', icon: 'list' },
   { key: 'students', label: 'Students', icon: 'users' },
   { key: 'complaints', label: 'Complaints', icon: 'help' },
   { key: 'notices', label: 'Notices', icon: 'megaphone' },
-  { key: 'stats', label: 'Stats', icon: 'clock' },
+  { key: 'stats', label: 'Analytics', icon: 'clock' },
   { key: 'reports', label: 'Reports', icon: 'download' },
-  { key: 'campuses', label: 'Campuses', icon: 'list' },
-  { key: 'staff', label: 'Staff', icon: 'card' },
-  { key: 'settings', label: 'Rules & pricing', icon: 'sliders' },
+  { key: 'campuses', label: 'Workspaces', icon: 'list' },
+  { key: 'staff', label: 'Team & access', icon: 'card' },
+  { key: 'settings', label: 'Workspace settings', icon: 'sliders' },
+  { key: 'data', label: 'Data exports', icon: 'database' },
+  { key: 'shift-close', label: 'Shift closes', icon: 'rupee' },
   { key: 'activity', label: 'Activity log', icon: 'activity' },
 ];
+
+const NAV_GROUPS = [
+  { title: '', pages: [''] },
+  { title: 'Operations', pages: ['register', 'students', 'complaints', 'notices'] },
+  { title: 'Performance', pages: ['stats', 'reports', 'shift-close'] },
+  { title: 'Administration', pages: ['campuses', 'staff', 'settings', 'data', 'activity'] },
+];
+
+function officeQuery() {
+  return new URLSearchParams(window.location.hash.split('?')[1] || '');
+}
+function officeFilters<T extends Record<string, string>>(defaults: T): T {
+  const query = officeQuery();
+  return Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, query.get(key) ?? value])) as T;
+}
+function replaceOfficeFilters(filters: Record<string, string>) {
+  const hash = window.location.hash.split('?')[0];
+  window.history.replaceState(window.history.state, '', hash + '?' + new URLSearchParams(filters));
+}
 
 type OfficeProps = { user: User; onSignOut: () => void; onUser: (u: User) => void; onCounter: () => void };
 export function AdminApp(props: OfficeProps) {
@@ -71,31 +95,39 @@ export function AdminApp(props: OfficeProps) {
   const choices = [...officeScopes, ...rows];
   const scoped = parts[0] === 'w';
   const page = (scoped ? parts[2] : parts[0]) || '';
+  const query = officeQuery().toString();
   const place = scoped ? choices.find(w => w.code === parts[1]) : choices.find(w => String(w.id) === selectedWorkspace()) || rows[0];
   const [ready,setReady] = useState('');
   useEffect(() => {
     if (!place || !places.data) return;
     selectWorkspace(String(place.id));
     setReady(String(place.id));
-    if (!scoped) window.location.replace(officeLink(place,page));
+    if (!scoped) window.location.replace(officeLink(place,page + (query ? '?' + query : '')));
   }, [place?.id, place?.code, scoped, page, !!places.data]);
   if (!places.data) return places.error ? <ErrorNote error={places.error} retry={places.reload}/> : <Loading/>;
   if (!place) return <section className="ad-card"><h1>Workspace unavailable</h1><a href={officeLink(rows[0] || officeScopes[0])}>Open office</a></section>;
   if (ready !== String(place.id) || !scoped) return <Loading/>;
-  return <Office key={place.id} {...props} place={place} places={rows} page={page} refresh={places.reload}/>;
+  return <Office key={place.id} {...props} place={place} places={rows} page={page} query={query} refresh={places.reload}/>;
 }
-function Office({user,onSignOut,onUser,onCounter,place,places,page,refresh}: OfficeProps & {place:Place; places:Place[]; page:string; refresh:()=>Promise<void>}) {
+function Office({user,onSignOut,onUser,onCounter,place,places,page,query,refresh}: OfficeProps & {place:Place; places:Place[]; page:string; query:string; refresh:()=>Promise<void>}) {
   const aggregate = place.id < 0;
   const retail = place.kind === 'RETAIL';
-  const nav = NAV.filter(n => !aggregate || ['', 'stats','activity','reports','campuses','staff'].includes(n.key))
+  const nav = NAV.filter(n => !aggregate || ['', 'stats','activity','reports','campuses','staff','data','shift-close'].includes(n.key))
     .map(n => retail && n.key==='students' ? {...n,label:'Customers'} : n);
   const current = nav.find(n => n.key === page) || NAV.find(n=>n.key===page) || nav[0];
-  const pick = (w:Place) => { window.location.hash=officeLink(w,page); };
+  const dirtySettings = useRef(false);
+  const permitNavigation = () => !dirtySettings.current || window.confirm('Discard unsaved workspace settings?');
+  const tabs = aggregate ? PORTFOLIO_TABS : PHONE_TABS;
+  const pick = (w:Place) => {
+    if (!permitNavigation()) return;
+    const params = officeQuery().toString();
+    window.location.hash = officeLink(w, page + (params ? '?' + params : ''));
+  };
   const picker = <ScopePicker places={places} selected={place} change={pick}/>;
   const [drawer, setDrawer] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [studentId, setStudentId] = useState<number | null>(null);
-  const [bump, setBump] = useState(0);   // refresh the page behind a sheet after a change
+  const [bump, setBump] = useState(0);
   const [pw, setPw] = useState(false);
   useEffect(() => setDrawer(false), [page]);
   useScrollTop(current.key);
@@ -108,12 +140,18 @@ function Office({user,onSignOut,onUser,onCounter,place,places,page,refresh}: Off
     <div className={`ad-shell${drawer ? ' drawer-open' : ''}`}>
       <aside className="ad-side">
         <div className="ad-side-head"><Brand sub="Office" /></div>
-        <div className="office-scope-side">{picker}</div>
+
         <nav aria-label="Admin">
-          {nav.map(n => <a key={n.key} href={officeLink(place,n.key)} className={current.key === n.key ? 'on' : ''} aria-current={current.key === n.key ? 'page' : undefined}><Icon name={n.icon} size={18} />{n.label}</a>)}
+          {NAV_GROUPS.map(group => {
+            const links = group.pages.flatMap(key => nav.filter(item => item.key === key));
+            return links.length > 0 && <div className="ad-nav-group" key={group.title}>
+              {group.title && <p>{group.title}</p>}
+              {links.map(n => <a key={n.key} href={officeLink(place,n.key)} onClick={e => { if (n.key !== current.key && !permitNavigation()) e.preventDefault(); }} className={current.key === n.key ? 'on' : ''} aria-current={current.key === n.key ? 'page' : undefined}><Icon name={n.icon} size={17} />{n.label}</a>)}
+            </div>;
+          })}
         </nav>
         <div className="ad-side-foot">
-          {!aggregate && <button onClick={onCounter}><Icon name="washer" size={18} />Open the counter</button>}
+          {!aggregate && <button onClick={() => { if (permitNavigation()) onCounter(); }}><Icon name="washer" size={18} />Open the counter</button>}
           <a href="guide/staff.html"><Icon name="help" size={18} />Guide</a>
           <button onClick={() => setPw(true)}><Icon name="lock" size={18} />Change password</button>
           <button onClick={onSignOut}><Icon name="logout" size={18} />Sign out</button>
@@ -123,40 +161,46 @@ function Office({user,onSignOut,onUser,onCounter,place,places,page,refresh}: Off
       <div className="ad-scrim" onClick={() => setDrawer(false)} aria-hidden="true" />
       <div className="ad-body">
         <header className="ad-top">
-          <IconButton icon="menu" label="Menu" className="ad-menu" onClick={() => setDrawer(true)} />
-          <div>
-            <h1>{current.label}</h1>
-            <p>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+          <div className="ad-context">
+            <div className="ad-location"><span>Office</span>{picker}</div>
+            <div className="ad-top-actions">
+              {!aggregate && <Button icon="washer" onClick={() => { if (permitNavigation()) onCounter(); }} className="ad-counter-btn">Counter</Button>}
+              <details className="ad-account">
+                <summary aria-label="Account menu"><Icon name="users" size={18} /><span>{user.name}</span></summary>
+                <div><button onClick={() => setPw(true)}>Change password</button><a href="guide/staff.html">Guide</a><button onClick={onSignOut}>Sign out</button></div>
+              </details>
+            </div>
           </div>
-          <div className="office-scope-phone">{picker}</div>
-          <div className="ad-top-actions">
-            {!aggregate && <Button icon="washer" onClick={onCounter} className="ad-counter-btn">Counter</Button>}
-            <Button icon="logout" tone="plain" onClick={onSignOut} className="ad-signout-top">Sign out</Button>
+          <div className="ad-page-title">
+            <h1>{current.label}</h1>
+            {current.key === '' && <p>{new Date().toLocaleDateString('en-IN', { timeZone: place.timezone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>}
           </div>
         </header>
-        <main className="ad-main" key={bump} ref={mainRef}>
+        <main className="ad-main" key={`${current.key}:${query}`} ref={mainRef}>
           {!nav.some(n=>n.key===current.key) ? <section className="ad-card"><h2>Pick a campus or workspace</h2><ScopePicker places={places} selected={place} change={pick} specific/></section> : <>
-          {current.key === '' && <OverviewPage open={open} place={place} />}
-          {current.key === 'register' && <Register open={open} retail={retail} />}
-          {current.key === 'students' && (retail ? <CustomersList openOrder={setOrderId} showHeading={false}/> : <Students open={open} />)}
+          {current.key === '' && <OverviewPage place={place} version={bump} onPassword={() => setPw(true)} />}
+          {current.key === 'register' && <Register open={open} retail={retail} version={bump} place={place} />}
+          {current.key === 'students' && (retail ? <CustomersList openOrder={setOrderId} showHeading={false}/> : <Students open={open} version={bump} />)}
           {current.key === 'complaints' && <Complaints onOpenOrder={setOrderId} />}
           {current.key === 'notices' && <Notices retail={retail} />}
-          {current.key === 'stats' && <Stats />}
-          {current.key === 'reports' && <Reports retail={retail} />}
+          {current.key === 'stats' && <Stats place={place} />}
+          {current.key === 'reports' && <Reports retail={retail} place={place} />}
           {current.key === 'staff' && <Staff me={user} readOnly={aggregate} places={places} />}
-          {current.key === 'settings' && <Settings retail={retail} />}
+          {current.key === 'settings' && <Settings retail={retail} dirtyRef={dirtySettings} />}
           {current.key === 'campuses' && <Campuses onChanged={()=>void refresh()}/>}
+          {current.key === 'data' && <DataExports place={place} />}
+          {current.key === 'shift-close' && <ShiftCloses place={place} />}
           {current.key === 'activity' && <Activity />}</>}
         </main>
       </div>
       <nav className="ad-tabs" aria-label="Admin, main pages">
-        {nav.filter(n => PHONE_TABS.includes(n.key)).map(n => (
-          <a key={n.key} href={officeLink(place,n.key)} className={current.key === n.key ? 'on' : ''} aria-current={current.key === n.key ? 'page' : undefined}>
-            <span className="tab-icon"><Icon name={n.icon} size={22} /></span>{n.key === 'complaints' ? 'Issues' : n.label}
+        {nav.filter(n => tabs.includes(n.key)).map(n => (
+          <a key={n.key} href={officeLink(place,n.key)} onClick={e => { if (n.key !== current.key && !permitNavigation()) e.preventDefault(); }} className={current.key === n.key ? 'on' : ''} aria-current={current.key === n.key ? 'page' : undefined}>
+            <span className="tab-icon"><Icon name={n.icon} size={22} /></span>{n.key === 'students' ? 'People' : n.label}
           </a>
         ))}
-        <button type="button" className={!PHONE_TABS.includes(current.key) ? 'on' : ''} onClick={() => setDrawer(true)} aria-label="More pages">
-          <span className="tab-icon"><Icon name="menu" size={22} /></span>{!PHONE_TABS.includes(current.key) ? current.label.split(' ')[0] : 'More'}
+        <button type="button" className={!tabs.includes(current.key) ? 'on' : ''} onClick={() => setDrawer(true)} aria-label="More pages">
+          <span className="tab-icon"><Icon name="menu" size={22} /></span>More
         </button>
       </nav>
       {orderId && <OrderSheet id={orderId} isAdmin payFirst close={() => setOrderId(null)} onChanged={changed} />}
@@ -170,49 +214,58 @@ type Openers = { order: (id: number) => void; student: (id: number) => void };
 
 /* --------------------------------------------------------------- overview */
 
-function OverviewPage({ place }: { open: Openers; place:Place }) {
-  const d = useLoad(() => api<Overview>('/admin/overview'), [], { every: 60_000 });
+function OverviewPage({ place, onPassword, version }: { place: Place; onPassword: () => void; version: number }) {
+  const d = useLoad(() => api<Overview>('/admin/overview'), [version], { every: 60_000 });
   if (!d.data) return d.error ? <ErrorNote error={d.error} retry={d.reload} /> : <Loading />;
   const o = d.data;
   const setupLeft = place.id > 0 && place.kind === 'CAMPUS' ? o.setup.filter(s => !s.done) : [];
-  const items: { n: number; text: string; to: string; icon: IconName; tone?: string }[] = [
-    { n: o.open.pending_students, text: `${plural(o.open.pending_students, 'student')} waiting for approval`, to: 'students', icon: 'card' },
-    { n: o.open.late, text: `${plural(o.open.late, 'order')} past the promised time`, to: 'register?LATE', icon: 'clock', tone: 'bad' },
-    { n: o.open.uncollected, text: `${plural(o.open.uncollected, 'order')} ready for over 3 days, not collected`, to: 'register?READY', icon: 'shirt' },
-    { n: o.open.complaints, text: `${plural(o.open.complaints, 'complaint')} open`, to: 'complaints', icon: 'help', tone: 'bad' },
-    { n: o.open.disputed ?? 0, text: `${plural(o.open.disputed ?? 0, 'drop-off')} the student says is wrong`, to: 'register?DISPUTED', icon: 'alert', tone: 'bad' },
-    { n: o.open.unsigned ?? 0, text: `${plural(o.open.unsigned ?? 0, 'drop-off')} not confirmed by the student for over 12 hours`, to: 'register?UNCONFIRMED', icon: 'edit' },
-    { n: o.open.dues, text: `${rupees(o.open.dues)} still to be collected`, to: 'register?DUE', icon: 'rupee' },
+  const items: { key: keyof Overview['open']; n: number; text: string; to: string; icon: IconName; tone?: string }[] = [
+    { key: 'pending_students', n: o.open.pending_students, text: `${plural(o.open.pending_students, 'student')} waiting for approval`, to: 'students?status=PENDING', icon: 'card' },
+    { key: 'late', n: o.open.late, text: `${plural(o.open.late, 'order')} past the promised time`, to: 'register?status=LATE&from=', icon: 'clock', tone: 'bad' },
+    { key: 'uncollected', n: o.open.uncollected, text: `${plural(o.open.uncollected, 'order')} ready for over 3 days, not collected`, to: 'register?status=AGED_READY&from=', icon: 'shirt' },
+    { key: 'complaints', n: o.open.complaints, text: `${plural(o.open.complaints, 'complaint')} open`, to: 'complaints', icon: 'help', tone: 'bad' },
+    { key: 'disputed', n: o.open.disputed ?? 0, text: `${plural(o.open.disputed ?? 0, 'drop-off')} disputed`, to: 'register?status=DISPUTED&from=', icon: 'alert', tone: 'bad' },
+    { key: 'unsigned', n: o.open.unsigned ?? 0, text: `${plural(o.open.unsigned ?? 0, 'drop-off')} awaiting confirmation for over 12 hours`, to: 'register?status=AGED_UNSIGNED&from=', icon: 'edit' },
+    { key: 'dues', n: o.open.dues, text: `${rupees(o.open.dues)} still to be collected`, to: 'register?payment=DUE&from=', icon: 'rupee' },
   ];
   const attention = items.filter(a => a.n > 0);
 
   return (
     <div className="ad-overview">
-      <p className="ad-summary">
-        Today <b>{plural(o.today.orders, 'order')}</b> and <b>{kg(o.today.kg)}</b> came in, and <b>{o.today.delivered}</b> {o.today.delivered === 1 ? 'was' : 'were'} handed back.{' '}
-        <b>{o.open.in_progress}</b> {o.open.in_progress === 1 ? 'is' : 'are'} in washing and <b>{o.open.ready}</b> {o.open.ready === 1 ? 'is' : 'are'} waiting on the shelf.
-      </p>
-
+      <div className="ad-grid office-today">
+        <section className="ad-card">
+          <h2>Needs attention</h2>
+          {attention.length ? <ul className="attention">
+            {attention.map(a => <li key={a.key} className={a.tone}>
+              {place.id > 0 ? <a href={officeLink(place, a.to)}><Icon name={a.icon} size={18} />{a.text}<Icon name="next" size={16} /></a> :
+                <details>
+                  <summary>{a.text}</summary>
+                  {(o.attentionByWorkspace ?? []).map(w => {
+                    const count = w.open[a.key] ?? 0;
+                    return count > 0 && <a key={w.code} href={`#/w/${w.code}/${a.to}`}>
+                      <span>{w.name}</span><b>{a.key === 'dues' ? rupees(count) : count}</b>
+                    </a>;
+                  })}
+                </details>}
+            </li>)}
+          </ul> : <p className="muted">All clear. Nothing late, nothing waiting.</p>}
+        </section>
+        <section className="ad-card">
+          <h2>Counter activity</h2>
+          <Row k="Received today" v={`${plural(o.today.orders, 'order')} · ${kg(o.today.kg)}`} />
+          <Row k="Ready now" v={plural(o.open.ready, 'order')} />
+          <Row k="Handed over today" v={plural(o.today.delivered, 'order')} />
+          <Row k="In progress now" v={plural(o.open.in_progress, 'order')} />
+        </section>
+      </div>
       {setupLeft.length > 0 && (
         <section className="ad-card setup">
           <h2>Finish setting up</h2>
-          <ul>{o.setup.map(s => <li key={s.key} className={s.done ? 'done' : ''}><Icon name={s.done ? 'check' : 'clock'} size={18} /><a href={officeLink(place, s.key === 'hostels' || s.key === 'rules' ? 'settings' : s.key === 'staff' ? 'staff' : '')} onClick={e => { if (s.key === 'password') { e.preventDefault(); toast('Use “Change password” at the bottom of the menu.'); } }}>{s.label}</a></li>)}</ul>
+          <ul>{o.setup.map(s => <li key={s.key} className={s.done ? 'done' : ''}><Icon name={s.done ? 'check' : 'clock'} size={18} /><a href={officeLink(place, s.key === 'hostels' ? 'settings?section=students' : s.key === 'rules' ? 'settings?section=orders' : s.key === 'staff' ? 'staff' : '')} onClick={e => { if (s.key === 'password') { e.preventDefault(); onPassword(); } }}>{s.label}</a></li>)}</ul>
         </section>
       )}
 
-      <div className="ad-grid">
-        <section className="ad-card chart-card">
-          <OrdersTrend />
-        </section>
-        <section className="ad-card">
-          <h2>Needs attention</h2>
-          {attention.length ? (
-            <ul className="attention">
-              {attention.map(a => <li key={a.text} className={a.tone}><a href={officeLink(place,a.to.split('?')[0])} onClick={() => a.to.includes('?') && sessionStorage.setItem('ej-register-preset', a.to.split('?')[1])}><Icon name={a.icon} size={18} />{a.text}<Icon name="next" size={16} /></a></li>)}
-            </ul>
-          ) : <p className="muted">All clear. Nothing late, nothing waiting.</p>}
-        </section>
-      </div>
+      <section className="ad-card chart-card"><OrdersTrend /></section>
 
       <div className="ad-grid">
         <section className="ad-card">
@@ -221,7 +274,7 @@ function OverviewPage({ place }: { open: Openers; place:Place }) {
             <div><dt>Orders</dt><dd>{o.month.orders}</dd></div>
             <div><dt>Washed</dt><dd>{kg(o.month.kg)}</dd></div>
             <div><dt>{place.kind==='RETAIL'?'Customers served':'People served'}</dt><dd>{o.month.students}<small> of {o.totals.students}</small></dd></div>
-            <div><dt>Collected</dt><dd>{rupees(o.month.revenue)}</dd></div>
+            <div><dt>Paid on these orders</dt><dd>{rupees(o.month.revenue)}</dd></div>
           </dl>
           {place.kind !== 'RETAIL' && o.hostels.length > 0 && (
             <table className="hostel-bars">
@@ -333,6 +386,7 @@ function AckMarks({ o }: { o: Order }) {
 
 export function actionText(a: string) {
   return ({
+    SHIFT_CLOSE_SUBMITTED: 'submitted shift', SHIFT_CLOSE_ACCEPTED: 'accepted shift', SHIFT_CLOSE_RETURNED: 'returned shift',
     ORDER_CREATED: 'took order', ORDER_STATUS: 'updated', ORDER_DELIVERED: 'handed over', ORDER_CANCELLED: 'cancelled', ORDER_CORRECTED: 'corrected',
     DROPOFF_SIGNED: 'drop-off confirmed by student:', DROPOFF_DISPUTED: 'student disputes drop-off of', PICKUP_SIGNED: 'collection confirmed by student:',
     PICKUP_DISPUTED: 'student disputes collection of', PICKUP_OVERRIDE: 'handed over without the student’s confirmation:', DROPOFF_OVERRIDE: 'counted as received without the student’s code:',
@@ -350,59 +404,65 @@ export function actionText(a: string) {
 
 /* --------------------------------------------------------------- register */
 
-const monthStart = () => `${todayKey().slice(0, 7)}-01`;
+const officeDate = (place: Place) => new Intl.DateTimeFormat('en-CA', { timeZone: place.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
-function Register({ open, retail }: { open: Openers; retail:boolean }) {
-  const preset = (() => { try { const p = sessionStorage.getItem('ej-register-preset'); sessionStorage.removeItem('ej-register-preset'); return p; } catch { return null; } })();
-  const [f, setF] = useState({ q: '', customerType: '', from: preset ? '' : monthStart(), to: '', status: preset && preset !== 'DUE' ? preset : '', hostel: '', payment: preset === 'DUE' ? 'DUE' : '' });
+function Register({ open, retail, version, place }: { open: Openers; retail:boolean; version:number; place: Place }) {
+  const defaults = { q: '', customerType: '', from: officeDate(place).slice(0, 7) + '-01', to: '', status: '', hostel: '', payment: '' };
+  const [f, setF] = useState(() => officeFilters(defaults));
+  const [expanded, setExpanded] = useState(false);
+  const update = (next: typeof f) => { setF(next); replaceOfficeFilters(next); };
+  const active = Object.entries(f).filter(([key, value]) => key !== 'q' && value).length;
   const hostels = useLoad(() => api<{ hostels: Hostel[] }>('/public/info'), []);
   const filters = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const grid = useGrid('register', [filters]);
   const qs = `${filters}${filters ? '&' : ''}limit=${grid.size}&offset=${grid.offset}`;
-  const list = useLoad(() => api<{ rows: Order[]; total: number }>(`/ops/orders?${qs}`), [qs], { every: 60_000 });
+  const list = useLoad(() => api<{ rows: Order[]; total: number }>(`/ops/orders?${qs}`), [qs,version], { every: 60_000 });
   const { busy, run } = useAction();
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const exportXlsx = () => run(async () => {
-    const from = f.from || '2000-01-01';
-    const to = f.to || todayKey();
-    await download(`/admin/export?${new URLSearchParams(Object.entries({ from, to, status: f.status === 'OPEN' || f.status === 'LATE' ? '' : f.status, hostel: f.hostel, payment: f.payment, customerType:f.customerType }).filter(([, v]) => v))}`, 'everjoy-register.xlsx');
-  }, 'Excel file downloaded');
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => update({ ...f, [k]: e.target.value });
+  const exportXlsx = () => run(() => download(`/admin/export?${filters}`, 'everjoy-register.xlsx'), 'Excel file downloaded');
   return (
-    <div className="stack">
-      <div className="filters">
-        <input className="grow" value={f.q} onChange={set('q')} placeholder={retail?"Search order, name or mobile":"Search order no., name, ID card, room, mobile"} aria-label="Search" />
+    <div className="stack office-orders">
+      <div className="filters order-search">
+        <input className="grow" type="search" maxLength={200} value={f.q} onChange={set('q')} placeholder={retail ? "Search order, name or mobile" : "Search order, student, ID, room or mobile"} aria-label="Search orders" />
+        <Button onClick={() => setExpanded(v => !v)} aria-expanded={expanded} icon="sliders">Filters{active ? ` (${active})` : ''}</Button>
+        <Button icon="download" busy={busy} onClick={exportXlsx}>Excel</Button>
+      </div>
+      {(f.status || f.payment) && <div className="order-queue">
+        <b>{({ AGED_READY: 'Ready over 3 days', AGED_UNSIGNED: 'Unconfirmed over 12 hours', LATE: 'Past promised time', DISPUTED: 'Disputed drop-off', UNCONFIRMED: 'Awaiting confirmation', OPEN: 'In progress' } as Record<string, string>)[f.status] || f.status.toLowerCase().replaceAll('_', ' ')}{f.payment && `${f.status ? ' · ' : ''}${f.payment === 'DUE' ? 'Payment due' : f.payment.toLowerCase()}`}</b>
+        <button className="link-btn" onClick={() => update({ ...f, status: '', payment: '' })}>Clear queue</button>
+      </div>}
+      {expanded && <div className="filters order-filter-panel">
         <label>From <input type="date" value={f.from} onChange={set('from')} /></label>
         <label>To <input type="date" value={f.to} onChange={set('to')} /></label>
         <select value={f.status} onChange={set('status')} aria-label="Status">
           <option value="">Any status</option><option value="OPEN">In progress</option><option value="LATE">Late</option>
-          <option value="UNCONFIRMED">Not confirmed by student</option><option value="DISPUTED">Disputed by student</option>
+          <option value="UNCONFIRMED">Awaiting confirmation</option><option value="AGED_UNSIGNED">Unconfirmed over 12 hours</option><option value="DISPUTED">Disputed drop-off</option><option value="AGED_READY">Ready over 3 days</option>
           <option value="RECEIVED">Received</option><option value="WASHING">Washing</option><option value="READY">Ready</option><option value="DELIVERED">Handed over</option><option value="CANCELLED">Cancelled</option>
         </select>
         {!retail && <select value={f.hostel} onChange={set('hostel')} aria-label="Hostel">
           <option value="">All hostels</option>{hostels.data?.hostels.map(h => <option key={h.id}>{h.name}</option>)}
         </select>}
-        <select value={f.customerType} onChange={set('customerType')} aria-label="Customer type">
+        {!retail && <select value={f.customerType} onChange={set('customerType')} aria-label="Customer type">
           <option value="">Any customer type</option><option value="STUDENT">Student</option><option value="NON_STUDENT">Non-student</option>
-        </select>
+        </select>}
         <select value={f.payment} onChange={set('payment')} aria-label="Payment">
           <option value="">Any payment</option><option value="DUE">Due</option><option value="PAID">Paid</option><option value="WAIVED">Waived</option><option value="NONE">No charge</option>
         </select>
-        <Button tone="primary" icon="download" busy={busy} onClick={exportXlsx}>Excel</Button>
-      </div>
-      {!list.data ? (list.error ? <ErrorNote error={list.error} retry={list.reload} /> : <Loading />) : !list.data.rows.length ? <Empty icon="list" title="No orders match">Try a wider date range or clear the filters.</Empty> : (
+        <Button onClick={() => update({ ...defaults, from: '' })}>Clear filters</Button>
+      </div>}
+      {list.error ? <ErrorNote error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : !list.data.rows.length ? <Empty icon="list" title="No orders match" action={<Button onClick={() => update({ ...defaults, from: '' })}>Clear filters</Button>} /> : (
         <>
           <p className="muted small">{list.data.total} {list.data.total === 1 ? 'order' : 'orders'}{f.from ? ` from ${when(`${f.from}T12:00:00`, 'date')}` : ''}{f.to ? ` to ${when(`${f.to}T12:00:00`, 'date')}` : ''}</p>
           <GridFrame grid={grid} total={list.data.total} shown={list.data.rows.length}>
-            <table className="ledger">
-              <thead><tr><th>Order</th><th>Card</th><th>Date in</th><th>{retail?'Customer':'Student'}</th><th>Customer type</th>{!retail && <th>Room</th>}<th>Service</th><th className="num">Clothes</th><th className="num">Kg</th><th>Status</th><th>Payment</th><th>Handed over</th><th>Confirmation</th></tr></thead>
+            <table className="ledger order-ledger">
+              <thead><tr><th>Order</th><th>Card</th><th>Promised by</th><th>{retail?'Customer':'Student'}</th>{!retail && <th>Room</th>}<th>Service</th><th className="num">Clothes</th><th className="num">Kg</th><th>Status</th><th>Payment</th><th>Handed over</th><th>Confirmation</th></tr></thead>
               <tbody>
                 {list.data.rows.map(o => (
                   <tr key={o.id} onClick={() => open.order(o.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && open.order(o.id)}>
                     <td className="ord">{o.order_no}</td>
                     <td>{o.tag_no ? <span className="card-no">{o.tag_no}</span> : <span className="muted">–</span>}</td>
-                    <td>{when(o.received_at)}</td>
+                    <td>{when(o.expected_at)}</td>
                     <td><b>{o.student_name}</b><small>{retail?o.mobile:o.id_card_no}</small></td>
-                    <td>{o.customer_type==='NON_STUDENT'?'Non-student':'Student'}</td>
                     {!retail && <td>{o.room_no}<small>{o.hostel_name}</small></td>}
                     <td>{o.service_name || 'Wash & fold'}{o.charge_note ? <small>{o.charge_note}</small> : null}</td>
                     <td className="num">{o.clothes_count}{o.returned_count != null && o.returned_count !== o.clothes_count && <small className="bad">{o.returned_count} back</small>}</td>
@@ -479,8 +539,8 @@ function Complaints({ onOpenOrder }: { onOpenOrder: (id: number) => void }) {
 
 /* --------------------------------------------------------------- students */
 
-function Students({ open }: { open: Openers }) {
-  const [f, setF] = useState({ q: '', status: '', hostelId: '', plan: '' });
+function Students({ open, version }: { open: Openers; version: number }) {
+  const [f, setF] = useState(() => officeFilters({ q: '', status: '', hostelId: '', plan: '' }));
   const [sheet, setSheet] = useState<'import' | 'plan' | 'add' | null>(null);
   const [codes, setCodes] = useState<ClaimCode[] | null>(null);
   const [sel, setSel] = useState<Set<number>>(new Set());
@@ -489,7 +549,7 @@ function Students({ open }: { open: Openers }) {
   const filters = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const grid = useGrid('students', [filters]);
   const qs = `${filters}${filters ? '&' : ''}limit=${grid.size}&offset=${grid.offset}`;
-  const list = useLoad(() => api<{ rows: Student[]; total: number }>(`/ops/students?${qs}`), [qs]);
+  const list = useLoad(() => api<{ rows: Student[]; total: number }>(`/ops/students?${qs}`), [qs,version]);
   const { busy, run } = useAction();
   useEffect(() => setSel(new Set()), [qs]);
   const today = todayKey();
@@ -527,7 +587,7 @@ function Students({ open }: { open: Openers }) {
     <div className="stack">
       <div className="filters">
         <input className="grow" value={f.q} onChange={set('q')} placeholder="Search name, ID card, mobile or room" aria-label="Search students" />
-        <select value={f.status} onChange={set('status')} aria-label="Account status"><option value="">Everyone on the list</option><option value="UNCLAIMED">Unclaimed</option><option value="PENDING">Waiting for approval</option><option value="ACTIVE">Approved</option><option value="REJECTED">Rejected</option><option value="SUSPENDED">On hold</option><option value="LEFT">Left hostel (removed)</option></select>
+        <select value={f.status} onChange={set('status')} aria-label="Account status"><option value="">Everyone on the list</option><option value="UNCLAIMED">Unclaimed</option><option value="PENDING">Waiting for approval</option><option value="ROOM_CHANGES">Room changes</option><option value="ACTIVE">Approved</option><option value="REJECTED">Rejected</option><option value="SUSPENDED">On hold</option><option value="LEFT">Left hostel (removed)</option></select>
         <select value={f.hostelId} onChange={set('hostelId')} aria-label="Hostel"><option value="">All hostels</option>{hostels.data?.hostels.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select>
         <select value={f.plan} onChange={set('plan')} aria-label="Hostel plan"><option value="">Any plan</option><option value="VALID">Plan valid</option><option value="UPCOMING">Plan not started</option><option value="EXPIRED">Plan ended</option><option value="WALKIN">Walk-ins</option></select>
         <Button icon="clock" onClick={() => setSheet('plan')}>Plan dates</Button>
@@ -732,6 +792,7 @@ function Notices({ retail }: { retail:boolean }) {
 /* ---------------------------------------------------------------- reports */
 
 type Report = {
+  receipts: { cash: number; upi: number; retained: number; undated: number; unknownMethod: number };
   totals: { orders: number; kg: number; clothes: number; delivered: number; cancelled: number; students: number; mismatches: number; extra_kg: number; express: number };
   money: { billed:number; due_recent:number; due_mid:number; due_old:number; retained:number; average_order:number|null; per_kg:number|null; collected: number; cash: number; upi: number; due: number; waived: number };
   byHostel: { name: string; orders: number; kg: number; clothes: number }[];
@@ -740,18 +801,19 @@ type Report = {
   topStudents: { id:number; name: string; id_card_no: string; orders: number; kg: number }[];
 };
 
-function Reports({ retail }: { retail:boolean }) {
-  const today = todayKey();
+function Reports({ retail, place }: { retail:boolean; place: Place }) {
+  const today = officeDate(place);
   const presets = [
     { key: 'today', label: 'Today', from: today, to: today },
     { key: 'week', label: 'Last 7 days', from: shiftDay(today, -6), to: today },
     { key: 'month', label: 'This month', from: `${today.slice(0, 7)}-01`, to: today },
     { key: 'last', label: 'Last month', from: (() => { const d = new Date(`${today.slice(0, 7)}-01T12:00:00`); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; })(), to: shiftDay(`${today.slice(0, 7)}-01`, -1) },
   ];
-  const [r, setR] = useState({ from: presets[2].from, to: presets[2].to });
+  const [r, setPeriod] = useState(() => officeFilters({ from: presets[2].from, to: presets[2].to }));
+  const [section, setSection] = useState<'laundry' | 'money'>(() => officeQuery().get('section') === 'money' ? 'money' : 'laundry');
+  const setR = (next: typeof r) => { setPeriod(next); replaceOfficeFilters({ ...next, section }); };
   const rep = useLoad(() => api<Report>(`/admin/report?from=${r.from}&to=${r.to}`), [r.from, r.to]);
   const { busy, run } = useAction();
-  const backup = useAction();
   const t = rep.data;
   return (
     <div className="stack admin-report-layout">
@@ -761,17 +823,20 @@ function Reports({ retail }: { retail:boolean }) {
         <label>To <input type="date" value={r.to} onChange={e => setR({ ...r, to: e.target.value })} /></label>
         <Button tone="primary" icon="download" busy={busy} onClick={() => run(() => download(`/admin/export?from=${r.from}&to=${r.to}`, 'everjoy-register.xlsx'), 'Excel file downloaded')}>Download register (Excel)</Button>
       </div>
-      {!t ? (rep.error ? <ErrorNote error={rep.error} /> : <Loading />) : (
+      <Segmented label="Report section" value={section} onChange={next => { setSection(next); replaceOfficeFilters({ ...r, section: next }); }}
+        options={[{ value: 'laundry', label: 'Laundry' }, { value: 'money', label: 'Money' }]} />
+      <p className="muted small">{place.name} · {r.from || 'Choose a start date'} to {r.to || 'Choose an end date'}</p>
+      {rep.error ? <ErrorNote error={rep.error} retry={rep.reload} /> : !t || rep.loading ? <Loading /> : (
         <>
-          <div className="ad-grid three">
-            <ReportBlock title="Laundry">
+          <div className="ad-grid">
+            {section === 'laundry' && <ReportBlock title="Laundry">
               <Row k="Orders" v={t.totals.orders} /><Row k="Clothes" v={t.totals.clothes} /><Row k="Weight" v={kg(t.totals.kg)} />
               <Row k="Handed over" v={t.totals.delivered} /><Row k="Cancelled" v={t.totals.cancelled} /><Row k={retail?"Customers":"People served"} v={t.totals.students} />
               <Row k="Count mismatches at pickup" v={t.totals.mismatches} warn={t.totals.mismatches > 0} />
-            </ReportBlock>
-            <ReportBlock title="Money">
+            </ReportBlock>}
+            {section === 'money' && <ReportBlock title="Payments on orders received in period">
               <Row k="Billed" v={rupees(t.money.billed)} />
-              <Row k="Collected" v={rupees(t.money.collected)} /><Row k="Cash" v={rupees(t.money.cash)} /><Row k="UPI" v={rupees(t.money.upi)} />
+              <Row k="Paid on these orders" v={rupees(t.money.collected)} /><Row k="Cash" v={rupees(t.money.cash)} /><Row k="UPI" v={rupees(t.money.upi)} />
               <Row k="Still due" v={rupees(t.money.due)} warn={t.money.due > 0} /><Row k="Waived" v={rupees(t.money.waived)} />
               <Row k="Due for 0–7 days" v={rupees(t.money.due_recent)} />
               <Row k="Due for 8–30 days" v={rupees(t.money.due_mid)} />
@@ -780,35 +845,50 @@ function Reports({ retail }: { retail:boolean }) {
               <Row k="Billed per kg" v={t.money.per_kg===null?'—':rupees(t.money.per_kg)} />
               {t.money.retained>0 && <Row k="Payments retained on cancellations" v={rupees(t.money.retained)}/>}
               <p className="muted small">Orders received in this period. Outstanding balances are aged from drop-off to today.</p>
-              <Row k="Express orders" v={t.totals.express} />
-            </ReportBlock>
-            <ReportBlock title="Staff">
+            </ReportBlock>}
+            {section === 'money' && <ReportBlock title="Receipts recorded in period">
+              <Row k="Cash" v={rupees(t.receipts.cash)} /><Row k="UPI" v={rupees(t.receipts.upi)} />
+              <Row k="Other or unknown method" v={rupees(t.receipts.unknownMethod)} />
+              <Row k="Included from cancelled orders" v={rupees(t.receipts.retained)} />
+              <p className="muted small">Grouped by when payment was recorded in each workspace’s local time.</p>
+              {t.receipts.undated > 0 && <p className="muted small">{rupees(t.receipts.undated)} in older receipts have no recorded payment date and are outside the dated totals.</p>}
+            </ReportBlock>}
+            {section === 'laundry' && <ReportBlock title="Staff">
               {t.byStaff.length ? t.byStaff.map(s => <Row key={s.name} k={s.name} v={`${s.received} taken, ${s.delivered} handed over`} />) : <p className="muted">No activity.</p>}
-            </ReportBlock>
+            </ReportBlock>}
           </div>
-          {!!t.byService?.length && (
+          {section === 'laundry' && !!t.byService?.length && (
             <ReportBlock title="By service">
               <table className="mini-table"><thead><tr><th>Service</th><th className="num">Orders</th><th className="num">Clothes</th><th className="num">Kg</th><th className="num">Paid service value</th></tr></thead>
                 <tbody>{t.byService.map(x => <tr key={x.name}><td>{x.name}</td><td className="num">{x.orders}</td><td className="num">{x.clothes}</td><td className="num">{x.kg}</td><td className="num">{rupees(x.collected)}</td></tr>)}</tbody></table>
             </ReportBlock>
           )}
-          <div className="ad-grid">
+          {section === 'laundry' &&          <div className="ad-grid">
             {!retail && <ReportBlock title="By hostel">
               {t.byHostel.length ? <table className="mini-table"><thead><tr><th>Hostel</th><th className="num">Orders</th><th className="num">Clothes</th><th className="num">Kg</th></tr></thead><tbody>{t.byHostel.map(h => <tr key={h.name}><td>{h.name}</td><td className="num">{h.orders}</td><td className="num">{h.clothes}</td><td className="num">{h.kg}</td></tr>)}</tbody></table> : <p className="muted">No orders.</p>}
             </ReportBlock>}
             <ReportBlock title="Heaviest users">
               {t.topStudents.length ? <table className="mini-table"><thead><tr><th>Name</th><th className="num">Orders</th><th className="num">Kg</th></tr></thead><tbody>{t.topStudents.map(s => <tr key={s.id}><td>{s.name}{s.id_card_no && <small>{s.id_card_no}</small>}</td><td className="num">{s.orders}</td><td className="num">{s.kg}</td></tr>)}</tbody></table> : <p className="muted">No orders.</p>}
             </ReportBlock>
-          </div>
+          </div>}
         </>
       )}
-      <section className="ad-card backup">
-        <div><h2>Backup</h2><p className="muted">Download a full copy of the database (students, orders, payments, complaints). Keep one copy every week on a pen drive or Google Drive.</p></div>
-        <Button icon="download" busy={backup.busy} onClick={() => backup.run(() => download('/admin/backup?scope=selected','workspace-backup.json'),'Workspace backup downloaded')}>Download selected scope</Button>
-        <Button icon="database" busy={backup.busy} onClick={() => backup.run(() => download('/admin/backup', 'everjoy-backup.db'), 'Backup downloaded')}>Download backup</Button>
-      </section>
     </div>
   );
+}
+
+function DataExports({ place }: { place: Place }) {
+  const backup = useAction();
+  return <div className="stack">
+    <ReportBlock title="Selected scope">
+      <p>Download records for <b>{place.name}</b> as JSON.</p>
+      <Button icon="download" busy={backup.busy} onClick={() => backup.run(() => download('/admin/backup?scope=selected', 'workspace-backup.json'), 'Scope export downloaded')}>Download {place.name}</Button>
+    </ReportBlock>
+    <ReportBlock title="Whole-business backup">
+      <p>Includes data for every workspace. The server supplies the backup format.</p>
+      <Button icon="database" busy={backup.busy} onClick={() => backup.run(() => download('/admin/backup', 'everjoy-backup.json'), 'Backup downloaded')}>Download whole-business backup</Button>
+    </ReportBlock>
+  </div>;
 }
 const ReportBlock = ({ title, children }: { title: string; children: ReactNode }) => <section className="ad-card report-block"><h2>{title}</h2>{children}</section>;
 const Row = ({ k, v, warn }: { k: string; v: ReactNode; warn?: boolean }) => <div className={`kv${warn ? ' warn' : ''}`}><span>{k}</span><b>{v}</b></div>;
@@ -839,23 +919,32 @@ type SettingTab = typeof SETTING_TABS[number]['key'];
 /** "19:00" → "7:00 PM" */
 const time12 = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
-function Settings({ retail }: { retail:boolean }) {
+function Settings({ retail, dirtyRef }: { retail:boolean; dirtyRef: React.RefObject<boolean> }) {
   const s = useLoad(() => api<Settings>('/admin/settings'), []);
   const [draft, setDraft] = useState<Settings | null>(null);
-  const [tab, setTab] = useState<SettingTab>(() => { try { const stored=sessionStorage.getItem('ej-settings-tab') as SettingTab; return (retail && stored==='students' ? 'services' : stored) || 'orders'; } catch { return 'orders'; } });
+  const [tab, setTab] = useState<SettingTab>(() => { try { const stored=sessionStorage.getItem('ej-settings-tab') as SettingTab; const requested = officeQuery().get('section') || stored; return SETTING_TABS.find(t => t.key === requested && (!retail || t.key !== 'students'))?.key || 'orders'; } catch { return 'orders'; } });
   const { busy, error, setError, submit } = useFormAction();
-  useEffect(() => { if (s.data) setDraft(d => d && JSON.stringify(d) !== JSON.stringify(s.data) && d.upi_qr_file !== s.data!.upi_qr_file ? { ...d, upi_qr_file: s.data!.upi_qr_file } : s.data!); }, [s.data]);
+  useEffect(() => {
+    if (s.data) setDraft(d => d && dirtyRef.current ? { ...d, upi_qr_file: s.data!.upi_qr_file } : s.data!);
+  }, [s.data, dirtyRef]);
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(s.data);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => { dirtyRef.current = false; window.removeEventListener('beforeunload', warn); };
+  }, [dirty, dirtyRef]);
   useEffect(() => { try { sessionStorage.setItem('ej-settings-tab', tab); } catch { /* ignore */ } }, [tab]);
   // Phones: the tab strip scrolls sideways; keep the chosen tab in view.
   useEffect(() => { document.querySelector('.tabs button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [tab, !!draft]);
-  if (!draft) return <Loading />;
+  if (!draft) return s.error ? <ErrorNote error={s.error} retry={s.reload}/> : <Loading />;
   const num = (k: keyof Settings) => (e: { target: { value: string } }) => setDraft({ ...draft, [k]: e.target.value as unknown as number });
   const text = (k: keyof Settings) => (e: { target: { value: string } }) => setDraft({ ...draft, [k]: e.target.value });
-  const dirty = JSON.stringify(draft) !== JSON.stringify(s.data);
   const save = async (e: FormEvent) => {
     e.preventDefault();
     const r = await submit(() => api<Settings>('/admin/settings', { method: 'PUT', body: draft }), 'Rules saved. They apply to new orders from now.');
-    if (r) s.set(r);
+    if (r) { setDraft(r); s.set(r); }
   };
   const example = (() => {
     const d = new Date();
@@ -1727,8 +1816,8 @@ type StatsData = {
 const fmtH = (h: number | null) => (h === null ? '–' : h < 48 ? `${h} h` : `${Math.round((h / 24) * 10) / 10} days`);
 
 /** How fast the laundry works (per service and per person) and how often students complain. */
-function Stats() {
-  const today = todayKey();
+function Stats({ place }: { place: Place }) {
+  const today = officeDate(place);
   const presets = [
     { key: '7', label: '7 days', from: shiftDay(today, -6), to: today, by: 'day' as By },
     { key: '14', label: '14 days', from: shiftDay(today, -13), to: today, by: 'day' as By },
@@ -1737,6 +1826,7 @@ function Stats() {
     { key: 'year', label: '12 months', from: shiftDay(today, -364), to: today, by: 'month' as By },
   ];
   const [p, setP] = useState(presets[2]);
+  const [view, setView] = useState<'operations' | 'people' | 'business'>('operations');
   const d = useLoad(() => api<StatsData>(`/admin/stats?from=${p.from}&to=${p.to}&by=${p.by}`), [p.key]);
   const t = d.data;
   const maxReady = Math.max(1, ...(t?.byService.map(x => x.to_ready_h ?? 0) ?? [1]));
@@ -1746,9 +1836,11 @@ function Stats() {
         <Segmented label="Period" value={p.key} onChange={k => setP(presets.find(x => x.key === k)!)} options={presets.map(x => ({ value: x.key, label: x.label }))} />
         <span className="muted small">{when(`${p.from}T12:00:00`, 'date')} – {when(`${p.to}T12:00:00`, 'date')}</span>
       </div>
+      <Segmented label="Analytics section" value={view} onChange={setView}
+        options={[{ value: 'operations', label: 'Operations' }, { value: 'people', label: 'People' }, { value: 'business', label: place.id < 0 ? 'Workspaces' : place.kind === 'RETAIL' ? 'Retail' : 'Campus' }]} />
       {!t ? (d.error ? <ErrorNote error={d.error} retry={d.reload} /> : <Loading />) : (
         <>
-          <div className="kpis">
+          <div className="kpis" hidden={view !== 'operations'}>
             <Kpi label="Drop-off → ready" value={fmtH(t.overall.to_ready_h)} note="average turnaround" />
             <Kpi label="Ready → collected" value={fmtH(t.overall.wait_h)} note="how long baskets wait" />
             <Kpi label="Drop-off → collected" value={fmtH(t.overall.total_h)} note={`${t.overall.collected} of ${t.overall.orders} orders collected`} />
@@ -1756,8 +1848,8 @@ function Stats() {
             <Kpi label="Complaints" value={String(t.complaints.total)} note={t.complaints.per_100_orders === null ? 'no orders' : `${t.complaints.per_100_orders} per 100 orders`} warn={(t.complaints.per_100_orders ?? 0) > 5} />
           </div>
 
-          <ManagerStats key={p.key} from={p.from} to={p.to}/>
-          <section className="ad-card">
+          <ManagerStats key={p.key} from={p.from} to={p.to} view={view}/>
+          <section className="ad-card" hidden={view !== 'operations'}>
             <h2>Turnaround by service</h2>
             {!t.byService.length ? <p className="muted">No orders in this period.</p> : (
               <div className="ledger-wrap flat">
@@ -1778,7 +1870,7 @@ function Stats() {
             )}
           </section>
 
-          <section className="ad-card">
+          <section className="ad-card" hidden={view !== 'people'}>
             <h2>Staff</h2>
             <p className="muted small">Who took orders, who marked them ready (and how long after drop-off), and who handed them over. “Automatic” is the automatic status step.</p>
             {!t.byStaff.length ? <p className="muted">No activity in this period.</p> : (

@@ -86,25 +86,25 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { every?
   const [loading, setLoading] = useState(true);
   const fnRef = useRef(fn);
   fnRef.current = fn;
-  const alive = useRef(true);
+  const generation = useRef(0);
   const reload = useCallback(async () => {
+    const request = ++generation.current;
     try {
       const d = await fnRef.current();
-      if (alive.current) { setData(d); setError(null); }
+      if (generation.current === request) { setData(d); setError(null); }
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      if (generation.current === request) setError((e as Error).message);
     } finally {
-      if (alive.current) setLoading(false);
+      if (generation.current === request) setLoading(false);
     }
   }, []);
   useEffect(() => {
-    alive.current = true;
     setLoading(true);
     void reload();
     const onVisible = () => { if (document.visibilityState === 'visible') void reload(); };
     document.addEventListener('visibilitychange', onVisible);
     const timer = opts.every ? window.setInterval(() => { if (document.visibilityState === 'visible') void reload(); }, opts.every) : 0;
-    return () => { alive.current = false; document.removeEventListener('visibilitychange', onVisible); window.clearInterval(timer); };
+    return () => { generation.current++; document.removeEventListener('visibilitychange', onVisible); window.clearInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return { data, error, loading, reload, set: setData };

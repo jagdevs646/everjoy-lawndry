@@ -28,7 +28,7 @@ export async function selectWorkspace(req: Request, _res: Response, next: NextFu
       if (user?.role !== 'ADMIN') throw new HttpError(403, 'No access here.');
       if (path === '/auth/me' || path === '/auth/password') return next();
       if (path.startsWith('/admin/workspaces') || /^\/admin\/staff(?:\/\d+)?\/access$/.test(path)) return next();
-      const reports = ['/admin/overview','/admin/manager-metrics','/admin/stats','/admin/trend','/admin/report','/admin/export','/admin/activity','/admin/backup','/admin/staff'];
+      const reports = ['/admin/overview','/admin/manager-metrics','/admin/stats','/admin/trend','/admin/report','/admin/export','/admin/activity','/admin/backup','/admin/shift-closes','/admin/staff'];
       if (req.method !== 'GET' || !(reports.includes(path) || /^\/admin\/staff\/\d+\/report$/.test(path))) throw new HttpError(409, 'Pick a workspace first.');
       return inWorkspace(aggregate, next);
     }

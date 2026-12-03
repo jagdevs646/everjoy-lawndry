@@ -27,13 +27,20 @@ function orderWhere(f: OrderFilters, now: string) {
   const where: string[] = [];
   const p: unknown[] = [];
   const waiting = awaitingSql('o.');
-  if (f.status === 'OPEN') where.push(`o.status IN ('RECEIVED','WASHING','READY')`);
+  if (f.status === 'AGED_READY') {
+    where.push("o.status = 'READY' AND o.ready_at < ?");
+    p.push(new Date(Date.parse(now) - 3 * 86400_000).toISOString());
+  } else if (f.status === 'AGED_UNSIGNED') {
+    where.push(`${waiting} AND o.dropoff_ack IS NULL AND o.received_at < ?`);
+    p.push(new Date(Date.parse(now) - 12 * 3600_000).toISOString());
+  } else if (f.status === 'OPEN') where.push(`o.status IN ('RECEIVED','WASHING','READY')`);
   // Clothes taken in, but the student has not confirmed with the code (or disputes): not received yet.
   else if (f.status === 'UNCONFIRMED' || f.status === 'UNSIGNED') where.push(waiting);
   else if (f.status === 'DISPUTED') where.push(`o.status IN ('RECEIVED','WASHING','READY') AND o.dropoff_ack = 'DISPUTED'`);
   else if (f.status === 'LATE') { where.push(`o.status IN ('RECEIVED','WASHING') AND o.expected_at < ?`); p.push(now); }
   else if (f.status) { where.push('o.status = ?'); p.push(f.status); }
   if (f.payment) { where.push('o.payment_status = ?'); p.push(f.payment); }
+  if (f.payment === 'DUE') where.push("o.status != 'CANCELLED'");
   if (f.hostel) { where.push('o.hostel_name = ?'); p.push(f.hostel); }
   if (f.from) { where.push('o.day_key >= ?'); p.push(f.from); }
   if (f.to) { where.push('o.day_key <= ?'); p.push(f.to); }
@@ -47,6 +54,13 @@ function orderWhere(f: OrderFilters, now: string) {
     p.push(codeKey(q), like, codeKey(q), like, like, like, q, like);
   }
   return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', p };
+}
+
+export async function orderQueueTotal(filters: OrderFilters, now: string, sum = false) {
+  const { sql, p } = orderWhere(filters, now);
+  const measure = sum ? 'COALESCE(SUM(o.amount), 0)' : 'COUNT(*)';
+  const result = await db.get<{ total: number }>(`SELECT ${measure} AS total FROM orders o ${sql}`, p);
+  return Number(result?.total ?? 0);
 }
 
 export async function listOrders(f: OrderFilters) {
@@ -138,7 +152,8 @@ export async function listStudents(f: { q?: string; status?: string; hostelId?: 
   if (f.status === 'LEFT') where.push('st.left_at IS NOT NULL');
   else {
     where.push('st.left_at IS NULL');
-    if (f.status === 'UNCLAIMED') where.push('st.claimable = 1');
+    if (f.status === 'ROOM_CHANGES') where.push('st.pending_hostel_id IS NOT NULL');
+    else if (f.status === 'UNCLAIMED') where.push('st.claimable = 1');
     else if (f.status) { where.push('st.status = ?'); p.push(f.status); }
   }
   if (f.plan === 'WALKIN') where.push("st.kind = 'WALKIN'");
