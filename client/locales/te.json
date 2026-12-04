@@ -685,7 +685,7 @@
   "If something is wrong (for example you gave 9 clothes), tap": "ఏదైనా తప్పు ఉంటే (ఉదాహరణకు మీరు 9 బట్టలు ఇచ్చారు) ట్యాప్ చేయండి",
   "If staff correct your order later (a recount), you are asked to confirm the new numbers with a new code.": "సిబ్బంది మీ ఆర్డర్ను తరువాత సరిదిద్దినట్లయితే (a recount<unk>) కొత్త కోడ్తో కొత్త సంఖ్యలను ధృవీకరించమని మిమ్మల్ని అడుగుతారు.",
   "If the count differs, write why. Collect any amount due (cash or UPI).": "గణన భిన్నంగా ఉంటే ఎందుకు అని వ్రాయండి. బకాయి ఉన్న ఏదైనా మొత్తాన్ని సేకరించండి (నగదు లేదా UPI).",
-  "If the laundry office already added you from their list, choose “I already have a claim code” when registering, or just sign in with your ID card no.: we email you a code to set your password.": "లాండ్రీ కార్యాలయం ఇప్పటికే వారి జాబితా నుండి మిమ్మల్ని జోడించినట్లయితే ఎంచుకోండి \"నేను ఇప్పటికే ఒక క్లెయిమ్ కోడ్ను కలిగి ఉన్నాను... లేదా మీ ఐడి కార్డుతో సైన్ ఇన్ చేయండి... మీ పాస్వర్డ్ను సెట్ చేయడానికి మేము మీకు ఒక కోడ్ను ఇమెయిల్ చేస్తాము.",
+  "If the laundry office gave you a claim code, select": "లాండ్రీ కార్యాలయం మీకు క్లెయిమ్ కోడ్ ఇచ్చినట్లయితే, ఈ ఎంపికను ఎంచుకోండి",
   "If the student taps": "విద్యార్థి ట్యాప్ చేస్తే",
   "If this is right, read this code to the staff:": "ఇది సరైనది అయితే సిబ్బందికి ఈ కోడ్ చదవండిః",
   "Import": "దిగుమతి చేసుకోండి",
