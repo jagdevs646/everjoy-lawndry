@@ -1,0 +1,13 @@
+@import '@fontsource-variable/noto-sans-devanagari/index.css';
+@import '@fontsource-variable/noto-sans-kannada/index.css';
+@import '@fontsource-variable/noto-sans-telugu/index.css';
+@import '@fontsource-variable/noto-sans-tamil/index.css';
+
+:lang(hi), :lang(mr) { --language-font: 'Noto Sans Devanagari Variable'; }
+:lang(kn) { --language-font: 'Noto Sans Kannada Variable'; }
+:lang(te) { --language-font: 'Noto Sans Telugu Variable'; }
+:lang(ta) { --language-font: 'Noto Sans Tamil Variable'; }
+
+:is(.language-picker, .docs-language) option[lang] {
+  font-family: var(--language-font, system-ui), system-ui, sans-serif;
+}

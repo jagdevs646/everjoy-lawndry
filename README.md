@@ -18,7 +18,7 @@ Share this page with students and staff: **https://everjoy-lawndry.onrender.com/
 
 ## Interface languages
 
-English and Hindi are available on the web and in the shared Android and iOS screens.
+English, Hindi, Kannada, Telugu, Marathi, and Tamil are available on the web and in the shared Android and iOS screens.
 Choose a language at sign-in, from the Office or Counter account menu, or from a student or customer profile. The selection is saved on that device.
 
 To add another language, add its message catalog under `client/locales` and register its language code, native name, formatting locale, and text direction in `client/i18n.ts`. Retain named placeholders, such as `{card}`, in each translation. A missing translation uses the English source.

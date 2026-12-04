@@ -19,7 +19,7 @@ img { max-width: 100%; display: block; }
 .g-top span { color: var(--muted); font-size: .9rem; }
 .g-top a { margin-left: auto; font-weight: 700; text-decoration: none; font-size: .9rem; }
 
-.g-wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px 80px; }
+.g-wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px 80px; overflow-wrap: anywhere; }
 .g-hero { padding: 48px 0 28px; display: grid; gap: 14px; }
 .g-hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); line-height: 1.08; letter-spacing: -.02em; max-width: 18ch; }
 .g-hero p { margin: 0; color: var(--ink-2); font-size: 1.1rem; max-width: 56ch; }
@@ -43,15 +43,16 @@ img { max-width: 100%; display: block; }
 .g-sec h4 { margin: 18px 0 6px; font-size: 1.05rem; }
 
 .g-steps { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 12px; counter-reset: step; }
-.g-steps li { counter-increment: step; display: grid; grid-template-columns: 32px 1fr; gap: 10px; align-items: start; }
+.g-steps li { counter-increment: step; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; align-items: start; }
 .g-steps li::before { content: counter(step); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; font-weight: 800; font-size: .95rem; }
 .g-steps b { color: var(--ink); }
 
-.g-note, .g-tip, .g-warn { display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; margin: 14px 0; font-size: .95rem; }
+.g-note, .g-tip, .g-warn { padding: 12px 14px; border-radius: 12px; margin: 14px 0; font-size: .95rem; }
 .g-tip { background: var(--accent-soft); }
 .g-note { background: var(--good-soft); }
 .g-warn { background: var(--warn-soft); color: #5a3500; }
 .g-tip::before { content: '💡'; } .g-note::before { content: '✅'; } .g-warn::before { content: '⚠️'; }
+:is(.g-note, .g-tip, .g-warn)::before { margin-inline-end: 8px; }
 
 .g-shots { display: grid; gap: 16px; justify-items: center; }
 .g-phone { width: 100%; max-width: 280px; padding: 9px; border-radius: 34px; background: #111827; box-shadow: 0 24px 50px -24px rgba(17, 24, 39, .55); }
@@ -76,7 +77,7 @@ kbd, .g-btn { display: inline-block; padding: 1px 8px; border-radius: 6px; borde
 
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .g-sec, .g-sec.flip { grid-template-columns: 1fr; gap: 18px; padding: 30px 0; }
+  .g-sec, .g-sec.flip { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 30px 0; }
   .g-sec.flip .g-shots { order: 0; }
   .g-phone { max-width: 250px; }
 }
