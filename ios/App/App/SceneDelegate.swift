@@ -39,22 +39,26 @@ class EverjoyBridgeViewController: CAPBridgeViewController {
         super.viewDidAppear(animated)
         guard ProcessInfo.processInfo.environment["EVERJOY_VERIFY_SIGN_IN"] == "1",
               let web = bridge?.webView else { return }
-        verifySignIn(web, attempts: 120)
+        Task { await verifySignIn(web) }
     }
 
-    private func verifySignIn(_ web: WKWebView, attempts: Int) {
-        web.evaluateJavaScript("document.querySelector('.login-setup') !== null") { ready, _ in
-            guard ready as? Bool == true else {
-                if attempts > 0 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        self.verifySignIn(web, attempts: attempts - 1)
-                    }
-                } else {
-                    self.writeVerification("Sign-in did not appear")
-                }
+    private func verifySignIn(_ web: WKWebView) async {
+        for _ in 0..<120 {
+            let ready = try? await web.evaluateJavaScript(
+                "document.querySelector('.login-setup') !== null", in: nil, contentWorld: .page
+            )
+            if ready as? Bool == true {
+                await verifySignInRoutes(web)
                 return
             }
-            web.callAsyncJavaScript(#"""
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        writeVerification("Sign-in did not appear")
+    }
+
+    private func verifySignInRoutes(_ web: WKWebView) async {
+        do {
+            let result = try await web.callAsyncJavaScript(#"""
                 const wait = async predicate => {
                   for (let n = 0; n < 100; n++) {
                     if (predicate()) return;
@@ -91,12 +95,10 @@ class EverjoyBridgeViewController: CAPBridgeViewController {
                   throw new Error('Student guide unavailable');
                 }
                 return 'PASS iOS WKWebView: artwork, layout and account actions at ' + innerWidth + ' CSS px';
-                """#, arguments: [:], in: nil, contentWorld: .page) { result in
-                switch result {
-                case .success(let value): self.writeVerification(String(describing: value))
-                case .failure(let error): self.writeVerification(error.localizedDescription)
-                }
-            }
+                """#, arguments: [:], in: nil, contentWorld: .page)
+            writeVerification(result as? String ?? "Missing WebView result")
+        } catch {
+            writeVerification(String(describing: error))
         }
     }
 
