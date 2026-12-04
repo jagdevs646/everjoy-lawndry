@@ -62,6 +62,7 @@ export function OrderSheet({ id, close, onChanged, isAdmin, payFirst }: { id: nu
             express_fee:o.express_fee ?? 0, gst_rate:o.gst_rate ?? 0, gst_amount:o.gst_amount ?? 0}}/>}
           <dl className="facts">
             <div><dt>{o.basket_cards ? translate("Basket cards") : translate("Basket card")}</dt><dd className="big">{o.tag_no ? <span className="card-no">{o.basket_cards || o.tag_no}</span> : <span className="muted">{translate("None")}</span>}</dd></div>
+            {o.laundry_office_name && <div><dt>{translate("Laundry office")}</dt><dd>{o.laundry_office_name}<small>{o.laundry_office_location}</small></dd></div>}
             <div><dt>{translate("Clothes")}</dt><dd className="big">{o.clothes_count}{o.returned_count != null ? <small> / {o.returned_count}{" "}{translate("returned")}</small> : null}</dd></div>
             <div><dt>{translate("Weight")}</dt><dd className="big">{kg(o.weight_kg)}</dd></div>
             <div><dt>{translate("Received")}</dt><dd>{when(o.received_at, 'short')}<small>{o.received_by_name}</small></dd></div>
@@ -160,6 +161,7 @@ export function HandOver({ o, payFirst, onDone, onCancel, isAdmin }: { o: Order 
 
   return (
     <form className="handover stack" onSubmit={go}>
+      {o.laundry_office_name && <p className="note-line"><Icon name="building" size={18} /><span><b>{o.laundry_office_name}</b>{' · '}{o.laundry_office_location}</span></p>}
       {o.status !== 'READY' && <p className="warn-line"><Icon name="alert" size={18} />{translate("This order is still marked “")}{o.status.toLowerCase()}{translate("”. Only hand over if the clothes are really done.")}</p>}
       {o.basket_cards && o.items?.length && <section className="handover-baskets">
         <h3>{translate("Gather all baskets for this order")}</h3>

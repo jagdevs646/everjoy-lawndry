@@ -1,3 +1,4 @@
+import { laundryForHostel, laundryOffices } from '../campus-laundries.js';
 import { customerProfile } from '../customer-accounts.js';
 import { currentWorkspace, workspaceId } from '../workspace-context.js';
 import { NextFunction, Request, Response, Router } from 'express';
@@ -23,7 +24,9 @@ export const COMPLAINT_CATEGORIES = ['Missing clothes', 'Damaged clothes', 'Wron
 /** Student-facing order fields: own orders only, includes the QR token for the digital slip. */
 const MY_ORDER_COLS = `id, order_no, weight_kg, clothes_count, service, note, status, within_kg, extra_kg, amount, payment_status, paid_method, paid_at,
   qr_token, received_at, expected_at, ready_at, delivered_at, returned_count, cancel_reason, hostel_name, room_no, service_name, unit, rate, charge_note, tag_no,
-  dropoff_ack, dropoff_ack_at, pickup_ack, pickup_ack_at, dropoff_needed, basket_cards`;
+  dropoff_ack, dropoff_ack_at, pickup_ack, pickup_ack_at, dropoff_needed, basket_cards, laundry_office_id,
+  (SELECT l.name FROM laundry_offices l WHERE l.id=orders.laundry_office_id AND l.workspace_id=orders.workspace_id) AS laundry_office_name,
+  (SELECT l.location FROM laundry_offices l WHERE l.id=orders.laundry_office_id AND l.workspace_id=orders.workspace_id) AS laundry_office_location`;
 
 /** Never send the order's QR token to the phone: send the derived key that signs the rotating QR instead. */
 const withSlipKey = <T extends Record<string, unknown>>(o: T) => {
@@ -85,7 +88,8 @@ router.get('/me/home', handle(async (req, res) => {
     return res.json({ ...shared, workspace_name:currentWorkspace().name, info, services:prices });
   }
   const student = profile as Awaited<ReturnType<typeof studentProfile>>;
-  res.json({...shared,services,plan:planStatus({kind:String(student.kind),valid_until:student.valid_until as string|null,valid_from:student.valid_from as string|null}),
+  const [office, offices] = await Promise.all([laundryForHostel(student.hostel_id), laundryOffices()]);
+  res.json({...shared,services,laundry_office:office ?? null,laundry_offices_enabled:offices.length > 0,plan:planStatus({kind:String(student.kind),valid_until:student.valid_until as string|null,valid_from:student.valid_from as string|null}),
     usage:await monthUsage(user.id),info:{...info,max_kg_per_order:s.max_kg_per_order, monthly_kg_limit:s.monthly_kg_limit,
     monthly_order_limit:s.monthly_order_limit,allow_paid_extra:s.allow_paid_extra,extra_rate_per_kg:s.extra_rate_per_kg}});
 }));

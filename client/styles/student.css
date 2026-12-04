@@ -436,3 +436,9 @@ html[data-theme='public'] { --accent: #60223b; --accent-hover: #4a182c; --bg: #f
 .login-setup a svg { color: var(--brand); }
 .login-setup a:hover { background: var(--bg); }
 .login-links { display: flex; gap: 18px; flex-wrap: wrap; font-size: .875rem; }
+
+.student-laundry-office { display: flex; align-items: start; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.student-laundry-office > svg { flex: none; color: var(--accent-text, var(--accent)); }
+.student-laundry-office > div { min-width: 0; overflow-wrap: anywhere; }
+.student-laundry-office h2 { font-size: .9rem; color: var(--muted); margin-bottom: 3px; }
+.student-laundry-office p { color: var(--ink-2); }

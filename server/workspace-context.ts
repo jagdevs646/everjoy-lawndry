@@ -25,7 +25,7 @@ export const workspaceTables = [
   'confirm_requests', 'handover_requests', 'complaints', 'complaint_updates', 'notifications', 'announcements',
   'files', 'activity', 'login_challenges', 'invoice_items', 'workspace_settings', 'workspace_counters',
 ] as const;
-const scopedTables = new Set<string>([...workspaceTables, 'shift_closes']);
+const scopedTables = new Set<string>([...workspaceTables, 'shift_closes', 'laundry_offices']);
 
 // Only names of tables in application-authored SQL reach this function. Bound parameters
 // stay outside the SQL text. A CTE shadows each business table read by a scoped statement,

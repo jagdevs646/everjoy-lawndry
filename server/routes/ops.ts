@@ -1,3 +1,4 @@
+import { dropoffOffice, laundryOffices } from '../campus-laundries.js';
 import { currentWorkspace, workspaceId } from '../workspace-context.js';
 import { issueCustomerClaim } from '../customer-accounts.js';
 import crypto from 'node:crypto';
@@ -42,7 +43,7 @@ router.get('/ops/summary', handle(async (_req, res) => {
   const [
     received, kg, clothes, delivered, collected,
     openReceived, washing, ready, late,
-    pendingStudents, openComplaints, dues, settings, announcements, roomChanges, services, unconfirmed,
+    pendingStudents, openComplaints, dues, settings, announcements, roomChanges, services, unconfirmed, offices,
   ] = await Promise.all([
     one(`SELECT COUNT(*) AS c FROM orders WHERE day_key = ? AND status != 'CANCELLED' AND NOT ${awaitingSql()}`, today),
     one(`SELECT COALESCE(ROUND(CAST(SUM(weight_kg) AS NUMERIC), 1), 0) AS c FROM orders WHERE day_key = ? AND status != 'CANCELLED' AND NOT ${awaitingSql()}`, today),
@@ -61,6 +62,7 @@ router.get('/ops/summary', handle(async (_req, res) => {
     one(`SELECT COUNT(*) AS c FROM students WHERE pending_hostel_id IS NOT NULL`),
     listServices(),
     one(`SELECT COUNT(*) AS c FROM orders WHERE ${awaitingSql()}`),
+    laundryOffices(),
   ]);
   res.json({
     today: { received, kg, clothes, delivered, collected },
@@ -68,6 +70,7 @@ router.get('/ops/summary', handle(async (_req, res) => {
     pending_students: pendingStudents,
     room_changes: roomChanges,
     services,
+    laundry_offices: offices,
     open_complaints: openComplaints,
     dues,
     settings,
@@ -103,8 +106,11 @@ router.get('/ops/students/lookup', handle(async (req, res) => {
   const raw = String(req.query.code || '').trim();
   if (!raw) throw new HttpError(400, 'Enter or scan an ID card no.');
   const code = normaliseLogin(raw.replace(/^EJS:/i, ''));
-  const hit = await db.get<{ user_id: number }>("SELECT user_id FROM students WHERE id_card_no = ? AND kind != 'WALKIN'", [code]);
-  if (hit) return res.json({ student: await counterCard(hit.user_id), suggestions: [] });
+  const hit = await db.get<{ user_id: number; hostel_id: number }>("SELECT user_id, hostel_id FROM students WHERE id_card_no = ? AND kind != 'WALKIN'", [code]);
+  if (hit) {
+    await dropoffOffice(hit.hostel_id, parse(zId.optional(), req.query.laundryOfficeId));
+    return res.json({ student: await counterCard(hit.user_id), suggestions: [] });
+  }
   res.json({ student: null, suggestions: raw.length >= 2 ? (await listStudents({ q: raw, limit: 8 })).rows : [] });
 }));
 
@@ -119,6 +125,10 @@ async function counterCard(id: number) {
 
 router.get('/ops/students/:id', handle(async (req, res) => {
   const id = parse(zId, req.params.id);
+  if (req.query.dropoff === '1') {
+    const student = await studentProfile(id);
+    await dropoffOffice(student.hostel_id, parse(zId.optional(), req.query.laundryOfficeId));
+  }
   const card = await counterCard(id);
   const orders = (await listOrders({ studentId: id, limit: 50 })).rows;
   res.json({ ...card, orders });
@@ -142,6 +152,7 @@ router.patch('/ops/students/:id', handle(async (req, res) => {
   if (!(await db.get('SELECT 1 FROM hostels WHERE id = ?', [b.hostelId]))) throw new HttpError(400, 'Choose a hostel.');
   if (b.idCardNo !== before.id_card_no && (await db.get('SELECT 1 FROM users WHERE login_id = ? AND id != ?', [b.idCardNo, id]))) throw new HttpError(409, 'Another account already uses that ID card no.');
   await db.tx(async () => {
+    await db.lockRow('users', id);
     await db.run(`UPDATE users SET name = ?, mobile = ?, login_id = ? WHERE id IN (SELECT id FROM users) AND (id = ?)`, [b.name, b.mobile, b.idCardNo, id]);
     await db.run(`UPDATE students SET id_card_no = ?, hostel_id = ?, room_no = ? WHERE workspace_id = ${workspaceId()} AND (user_id = ?)`, [b.idCardNo, b.hostelId, b.roomNo, id]);
     if (b.validUntil !== undefined) await db.run(`UPDATE students SET valid_until = ? WHERE workspace_id = ${workspaceId()} AND (user_id = ?)`, [b.validUntil || null, id]);

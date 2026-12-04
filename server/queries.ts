@@ -8,14 +8,16 @@ import { signoffsFor } from './signoff.js';
    The late flag takes one `?` (the current time), bound before any WHERE params. */
 const ORDER_COLS = `o.id, o.order_no, o.student_id, o.hostel_name, o.room_no, o.mobile, o.weight_kg, o.clothes_count, o.service, o.note,
   o.status, o.within_kg, o.extra_kg, o.amount, o.payment_status, o.paid_method, o.paid_ref, o.paid_at, o.received_at, o.day_key,
-  o.expected_at, o.ready_at, o.delivered_at, o.returned_count, o.cancel_reason, o.cooldown_override_until, o.basket_cards,
+  o.expected_at, o.ready_at, o.delivered_at, o.returned_count, o.cancel_reason, o.cooldown_override_until, o.basket_cards, o.laundry_office_id,
+  lo.name AS laundry_office_name, lo.location AS laundry_office_location,
   o.service_id, o.service_name, o.unit, o.rate, o.charge_note, o.customer_type, o.intake_mode, o.subtotal, o.express_fee, o.gst_rate, o.gst_amount,
   CASE WHEN u.account_type='GUEST' THEN 'WALKIN' WHEN u.account_type='CUSTOMER' THEN 'CUSTOMER' ELSE st.kind END AS customer_kind, o.tag_no, u.photo AS student_photo,
   o.dropoff_ack, o.dropoff_ack_at, o.pickup_ack, o.pickup_ack_at, o.dropoff_needed,
   u.name AS student_name, CASE WHEN o.customer_type='STUDENT' THEN st.id_card_no END AS id_card_no, rb.name AS received_by_name, dl.name AS delivered_by_name,
   CASE WHEN o.status IN ('RECEIVED','WASHING') AND o.expected_at < ? THEN 1 ELSE 0 END AS late`;
 const ORDER_FROM = `FROM orders o JOIN users u ON u.id = o.student_id LEFT JOIN students st ON st.user_id = o.student_id
-  LEFT JOIN actor_names rb ON rb.id = o.received_by LEFT JOIN actor_names dl ON dl.id = o.delivered_by`;
+  LEFT JOIN actor_names rb ON rb.id = o.received_by LEFT JOIN actor_names dl ON dl.id = o.delivered_by
+  LEFT JOIN laundry_offices lo ON lo.id = o.laundry_office_id AND lo.workspace_id = o.workspace_id`;
 
 export type OrderFilters = {
   status?: string; q?: string; from?: string; to?: string; hostel?: string; payment?: string; studentId?: number;

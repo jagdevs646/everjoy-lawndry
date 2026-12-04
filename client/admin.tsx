@@ -1,3 +1,4 @@
+import { LaundryOffices } from './laundry-offices';
 import { translate, uiLocale } from './i18n';
 import { LanguagePicker } from './language-picker';
 import { OfficeStudentForm, type ClaimCode } from './add-student';
@@ -395,6 +396,7 @@ export function actionText(a: string) {
     PAYMENT_RECORDED: 'recorded payment for', PAYMENT_WAIVED: 'waived payment for', STUDENT_SIGNUP: 'registered as', STUDENT_APPROVED: 'approved', STUDENT_REJECTED: 'rejected',
     STUDENT_EDITED: 'edited student', STUDENT_SUSPENDED: 'put on hold', STUDENT_REACTIVATED: 'reactivated', STUDENT_RESUBMITTED: 'resubmitted details for', PROFILE_UPDATED: 'updated profile',
     PASSWORD_RESET: 'reset password for', PASSWORD_CHANGED: 'changed password', SETTINGS_CHANGED: 'changed rules', HOSTEL_ADDED: 'added hostel', HOSTEL_UPDATED: 'updated hostel',
+    LAUNDRY_OFFICE_CREATED: 'added laundry office', LAUNDRY_OFFICE_UPDATED: 'updated laundry office',
     STAFF_CREATED: 'created staff', STAFF_DEACTIVATED: 'switched off', STAFF_REACTIVATED: 'switched on', STAFF_UPDATED: 'updated staff', ANNOUNCEMENT_POSTED: 'posted notice',
     ANNOUNCEMENT_REMOVED: 'removed notice', COMPLAINT_RAISED: 'raised complaint', COMPLAINT_UPDATED: 'replied to complaint', EXPORTED: 'exported register', BACKUP_DOWNLOADED: 'downloaded backup', DEMO_SEEDED: 'loaded demo data',
     ROOM_CHANGE_REQUESTED: 'asked to change room:', ROOM_CHANGE_APPROVED: 'approved room change for', ROOM_CHANGE_REJECTED: 'turned down room change for', WALKIN_ADDED: 'served walk-in',
@@ -925,6 +927,7 @@ const SETTING_TABS = [
   { key: 'services', label: 'Prices & services' },
   { key: 'payments', label: 'Payments' },
   { key: 'students', label: 'Students & sign-in' },
+  { key: 'laundry', label: 'Laundry offices' },
   { key: 'orderno', label: 'Order numbers' },
   { key: 'cards', label: 'Basket cards' },
 ] as const;
@@ -936,7 +939,8 @@ const time12 = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); r
 function Settings({ retail, dirtyRef }: { retail:boolean; dirtyRef: React.RefObject<boolean> }) {
   const s = useLoad(() => api<Settings>('/admin/settings'), []);
   const [draft, setDraft] = useState<Settings | null>(null);
-  const [tab, setTab] = useState<SettingTab>(() => { try { const stored=sessionStorage.getItem('ej-settings-tab') as SettingTab; const requested = officeQuery().get('section') || stored; return SETTING_TABS.find(t => t.key === requested && (!retail || t.key !== 'students'))?.key || 'orders'; } catch { return 'orders'; } });
+  const availableTabs = SETTING_TABS.filter(t => !retail || (t.key !== 'students' && t.key !== 'laundry'));
+  const [tab, setTab] = useState<SettingTab>(() => { try { const stored=sessionStorage.getItem('ej-settings-tab') as SettingTab; const requested = officeQuery().get('section') || stored; return availableTabs.find(t => t.key === requested)?.key || 'orders'; } catch { return 'orders'; } });
   const { busy, error, setError, submit } = useFormAction();
   useEffect(() => {
     if (s.data) setDraft(d => d && dirtyRef.current ? { ...d, upi_qr_file: s.data!.upi_qr_file } : s.data!);
@@ -970,7 +974,7 @@ function Settings({ retail, dirtyRef }: { retail:boolean; dirtyRef: React.RefObj
   return (
     <div className="settings-page">
       <nav className="tabs" role="tablist" aria-label={translate("Rules and pricing")}>
-        {SETTING_TABS.filter(t => !retail || t.key!=='students').map(t => <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''} onClick={() => setTab(t.key)}>{translate(t.label)}</button>)}
+        {availableTabs.map(t => <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''} onClick={() => setTab(t.key)}>{translate(t.label)}</button>)}
       </nav>
 
       <form onSubmit={save} className="settings-form">
@@ -1113,7 +1117,7 @@ function Settings({ retail, dirtyRef }: { retail:boolean; dirtyRef: React.RefObj
             required={draft.card_required} onRequired={v => setDraft({ ...draft, card_required: v })} />
         )}
 
-        {tab !== 'services' && (
+        {tab !== 'services' && tab !== 'laundry' && (
           <div className={`save-bar${dirty ? ' dirty' : ''}`}>
             {error && <ErrorNote error={error} />}
             <span>{dirty ? translate("You have unsaved changes.") : translate("All changes saved.")}</span>
@@ -1124,6 +1128,7 @@ function Settings({ retail, dirtyRef }: { retail:boolean; dirtyRef: React.RefObj
       </form>
 
       {tab === 'services' && <Services retail={retail} />}
+      {tab === 'laundry' && <LaundryOffices />}
       {tab === 'students' && <Hostels />}
     </div>
   );

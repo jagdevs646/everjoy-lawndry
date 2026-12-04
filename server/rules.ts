@@ -1,3 +1,4 @@
+import { dropoffOffice } from './campus-laundries.js';
 import { assertOrderPrefix } from './workspaces.js';
 import { currentWorkspace, inWorkspace, outsideWorkspace, workspaceId, type Workspace } from './workspace-context.js';
 import crypto from 'node:crypto';
@@ -468,6 +469,7 @@ export const qrSignature = (qrToken: string, orderId: number, step: number) =>
 
 export const orderInput = z.object({
   studentId: z.coerce.number().int().positive().max(MAX_ID),
+  laundryOfficeId: z.coerce.number().int().positive().max(MAX_ID).optional(),
   serviceId: z.coerce.number().int().positive().max(MAX_ID).optional(),
   weightKg: z.coerce.number({ error: 'Enter the weight in kg' }).min(0, 'Weight cannot be negative').max(50, 'Weight looks too high (over 50 kg)'),
   clothesCount: z.coerce.number({ error: 'Enter the number of clothes' }).int('Clothes count must be a whole number').min(1, 'Count at least 1 piece of clothing').max(300, 'Clothes count looks too high'),
@@ -480,18 +482,18 @@ export const orderInput = z.object({
 });
 export type OrderInput = z.input<typeof orderInput>;
 
-type StudentRow = { id: number; name: string; mobile: string; active: number; status: string; room_no: string; hostel_name: string; id_card_no: string; kind: string; valid_until: string | null; valid_from: string | null };
+type StudentRow = { id: number; name: string; mobile: string; active: number; status: string; room_no: string; hostel_name: string; hostel_id: number; id_card_no: string; kind: string; valid_until: string | null; valid_from: string | null };
 
 export async function studentForOrder(studentId: number): Promise<StudentRow> {
   if (currentWorkspace().kind === 'RETAIL') {
     const customer = await db.get<StudentRow>(`SELECT u.id, u.name, c.mobile, CASE WHEN u.account_type='GUEST' THEN 1 ELSE u.active END AS active,
-      'ACTIVE' AS status, '' AS room_no, '' AS hostel_name, '' AS id_card_no, NULL AS valid_until, NULL AS valid_from,
+      'ACTIVE' AS status, 0 AS hostel_id, '' AS room_no, '' AS hostel_name, '' AS id_card_no, NULL AS valid_until, NULL AS valid_from,
       CASE WHEN u.account_type='GUEST' THEN 'WALKIN' ELSE 'CUSTOMER' END AS kind
       FROM customers c JOIN users u ON u.id=c.user_id WHERE u.id=?`, [studentId]);
     if (!customer) throw new HttpError(404, 'Customer not found.');
     return customer;
   }
-  const s = await db.get<StudentRow>(`SELECT u.id, u.name, u.mobile, u.active, st.status, st.room_no, st.id_card_no, st.kind, st.valid_until, st.valid_from, h.name AS hostel_name
+  const s = await db.get<StudentRow>(`SELECT u.id, u.name, u.mobile, u.active, st.status, st.room_no, st.hostel_id, st.id_card_no, st.kind, st.valid_until, st.valid_from, h.name AS hostel_name
     FROM users u JOIN students st ON st.user_id = u.id JOIN hostels h ON h.id = st.hostel_id WHERE u.id = ?`, [studentId]);
   if (!s) throw new HttpError(404, 'Student not found.');
   return s;
@@ -548,7 +550,7 @@ export function planStatus(s: { kind: string; valid_until: string | null; valid_
 export type PriceSnapshot = { hosteler: boolean; rate: number | null; unit: 'KG' | 'PIECE' | null };
 
 export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: PriceSnapshot, invoice?: {
-  settings: Settings; student: StudentRow; service: Service; usage: Awaited<ReturnType<typeof monthUsage>>; withinUsed: number; tagNo: string | null; cooldownUntil: string | null;
+  settings: Settings; student: StudentRow; service: Service; usage: Awaited<ReturnType<typeof monthUsage>>; withinUsed: number; tagNo: string | null; cooldownUntil: string | null; laundryOfficeId: number | null;
 }) {
   const input = orderInput.parse(raw);
   const s = invoice?.settings ?? await getSettings();
@@ -557,6 +559,7 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
   if (student.status === 'PENDING') throw new HttpError(409, `${student.name}'s registration is not approved yet. Verify the ID card and approve first.`);
   if (!student.active) throw new HttpError(409, `${student.name}'s account is switched off (removed from the hostel list). The admin can restore it under Students → Left hostel.`);
   if (student.status !== 'ACTIVE') throw new HttpError(409, `${student.name}'s account is ${student.status.toLowerCase()}. Orders cannot be taken.`);
+  const laundryOfficeId = excludeOrderId ? null : invoice ? invoice.laundryOfficeId : await dropoffOffice(student.hostel_id, input.laundryOfficeId);
   const cooldownUntil = excludeOrderId ? null : invoice ? invoice.cooldownUntil : await checkStudentCooldown(input, s, student.kind);
   const current = invoice?.service ?? await getService(input.serviceId);
   // A correction keeps the order's own service even if the admin has hidden it since.
@@ -639,6 +642,7 @@ export async function quote(raw: OrderInput, excludeOrderId = 0, snapshot?: Pric
     charge_note: notes.join('; ') || null,
     expected_at: expectedAt,
     cooldown_override_until: cooldownUntil,
+    laundry_office_id: laundryOfficeId,
     usage_after: {
       orders: usage.orders + (within > 0 ? 1 : 0),
       kg: round2(usage.kg + within),
@@ -658,7 +662,7 @@ export async function createOrder(actorId: number, input: OrderInput, requestId?
       const existing = await db.get<{ id: number; order_no: string }>('SELECT id, order_no FROM orders WHERE request_id = ?', [requestId]);
       if (existing) return { ...existing, duplicate: true };
     }
-    if (input.tagNo?.trim()) await db.lockRow('workspaces', workspaceId());
+    if (currentWorkspace().kind === 'CAMPUS' || input.tagNo?.trim()) await db.lockRow('workspaces', workspaceId());
     const q = await quote(input);
     return persistQuotedOrder(actorId,q,orderInput.parse(input).note || null,requestId);
   });
@@ -669,6 +673,7 @@ export type QuotedOrder = Pick<Awaited<ReturnType<typeof quote>>,QuoteFields> & 
   service: {id:number|null;name:string;unit:'KG'|'PIECE'|null;rate:number|null};
   cooldown_override_until?: string | null;
   basket_cards?: string | null;
+  laundry_office_id?: number | null;
 };
 
 /** Caller owns the transaction, idempotency check and server-side pricing. */
@@ -679,8 +684,8 @@ export async function persistQuotedOrder(actorId:number, q:QuotedOrder, note:str
   const token = crypto.randomBytes(16).toString('base64url');
   const id = await insertId(`INSERT INTO orders (workspace_id, order_no, student_id, hostel_name, room_no, mobile, weight_kg, clothes_count, service, note,
       within_kg, extra_kg, amount, payment_status, qr_token, request_id, received_by, received_at, day_key, month_key, expected_at, updated_at,
-      service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed, customer_type, cooldown_override_until, basket_cards)
-    VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+      service_id, service_name, unit, rate, charge_note, plan_hosteler, tag_no, order_key, tag_key, dropoff_needed, customer_type, cooldown_override_until, basket_cards, laundry_office_id)
+    VALUES (${workspaceId()}, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
     no, q.student.id, q.student.hostel_name, q.student.room_no, q.student.mobile, q.weight_kg, q.clothes_count, q.express ? 'EXPRESS' : 'REGULAR', note,
     q.within_kg, q.extra_kg, q.amount, q.amount > 0 ? 'DUE' : 'NONE', token, requestId ?? null, actorId, at, dayKey(), monthKey(), q.expected_at, at,
     q.service.id, q.service.name, q.service.unit, q.service.rate, q.charge_note, q.plan.hosteler ? 1 : 0, q.tag_no, codeKey(no), q.tag_no ? codeKey(q.tag_no) : null,
@@ -688,6 +693,7 @@ export async function persistQuotedOrder(actorId:number, q:QuotedOrder, note:str
     settings.sign_dropoff && q.student.kind !== 'WALKIN' ? 1 : 0, currentWorkspace().kind === 'RETAIL' ? 'NON_STUDENT' : 'STUDENT',
     q.cooldown_override_until ?? null,
     q.basket_cards ?? null,
+    q.laundry_office_id ?? null,
   ]).catch((e: unknown) => {
     if (q.tag_no && isUniqueError(e)) throw new HttpError(409, `Card ${q.tag_no} was just given to another basket. Use another card.`, { code: 'CARD_IN_USE' });
     throw e;

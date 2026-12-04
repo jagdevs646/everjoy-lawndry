@@ -1,7 +1,7 @@
 import { translate } from './i18n';
 import { LanguagePicker } from './language-picker';
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Announcement, api, Complaint, Hostel, Notice, OtpStart, Order, Pending, Plan, Service, Student, Usage, User } from './api';
+import { Announcement, api, Complaint, Hostel, LaundryOffice, Notice, OtpStart, Order, Pending, Plan, Service, Student, Usage, User } from './api';
 import { ackLabel, isConfirmed, SignatureImage, useRotatingCode } from './signoff';
 import { ChangePassword, OtpStep } from './auth';
 import { isApp, serverAddress } from './platform';
@@ -11,6 +11,7 @@ import { Avatar, Brand, Button, Empty, ErrorNote, Field, Icon, IconButton, IconN
 type StudentHome = {
   profile: Student; plan?: Plan; services?: Service[]; usage: Usage; open: Order[]; due: number; unread: number; open_complaints: number; announcements: Announcement[];
   pending?: Pending;
+  laundry_office?: LaundryOffice | null; laundry_offices_enabled?: boolean;
   info: { max_kg_per_order: number; counter_hours: string; upi_id: string; upi_name: string; pay_before_pickup: boolean; express_enabled: boolean; express_fee: number;
     monthly_kg_limit: number; monthly_order_limit: number; allow_paid_extra?: boolean; extra_rate_per_kg: number; has_upi_qr?: boolean;
     dropoff_from?: string; dropoff_to?: string; pickup_from?: string; pickup_to?: string };
@@ -19,7 +20,7 @@ type CustomerProfile = Pick<Student,'id'|'name'|'mobile'|'photo'|'email'|'email_
   address: string; status: 'ACTIVE'; account_type:'CUSTOMER';
 };
 type CustomerService = Pick<Service,'id'|'name'|'unit'|'rate'> & { garment_rates?: {name:string;rate:number}[] };
-type CustomerHome = Omit<StudentHome,'profile'|'usage'|'plan'|'info'|'services'> & {
+type CustomerHome = Omit<StudentHome,'profile'|'usage'|'plan'|'info'|'services'|'laundry_office'|'laundry_offices_enabled'> & {
   services?: CustomerService[];
   profile: CustomerProfile; workspace_name?:string;
   info: Pick<StudentHome['info'], 'counter_hours'|'upi_id'|'upi_name'|'has_upi_qr'|'pay_before_pickup'|'express_enabled'|'express_fee'|'dropoff_from'|'dropoff_to'|'pickup_from'|'pickup_to'>;
@@ -149,6 +150,15 @@ function HomePage({ home, pending, onOpenCodes }: { home: Home; pending?: Pendin
         </div>
       </section>
       {!customer && home.profile.pending_hostel_id && <p className="ready-banner pending"><Icon name="clock" size={18} />{translate("Moving to")}{" "}{home.profile.pending_hostel_name}{translate(", room")}{" "}{home.profile.pending_room_no}{translate(": waiting for the counter to check.")}</p>}
+
+      {!customer && home.laundry_offices_enabled && <section className="student-laundry-office">
+        <Icon name="building" size={23} />
+        <div>
+          <h2>{translate("Your drop-off office")}</h2>
+          {home.laundry_office ? <><strong>{home.laundry_office.name}</strong><p>{home.laundry_office.location}</p></>
+            : <p>{translate("Your hostel has no assigned laundry office yet. Ask the campus admin.")}</p>}
+        </div>
+      </section>}
 
       {!customer && p.status !== 'ACTIVE' ? <AccountState p={home.profile} /> : (
         <>
@@ -311,6 +321,7 @@ function Slip({ id, cached, close, customer }: { customer:boolean; id: number; c
               <div><dt>{translate("Given in")}</dt><dd>{when(order.received_at, 'short')}</dd></div>
               <div><dt>{order.status === 'READY' || order.ready_at ? translate("Ready") : translate("Expected")}</dt><dd>{when(order.ready_at || order.expected_at, 'short')}</dd></div>
               {!customer && <div><dt>{translate("Room")}</dt><dd>{order.room_no}, {order.hostel_name}</dd></div>}
+              {order.laundry_office_name && <div className="wide"><dt>{translate("Laundry office")}</dt><dd>{order.laundry_office_name}<small>{order.laundry_office_location}</small></dd></div>}
               <div><dt>{translate("Service")}</dt><dd>{order.service_name || translate("Wash & fold")}{order.service === 'EXPRESS' ? translate(", express") : ''}</dd></div>
               {order.amount > 0 && <div className="wide"><dt>{translate("Amount")}</dt><dd>{rupees(order.amount)} <PayPill o={order} />{order.charge_note ? <small>{order.charge_note}</small> : null}</dd></div>}
               {order.note && <div className="wide"><dt>{translate("Note")}</dt><dd>{order.note}</dd></div>}

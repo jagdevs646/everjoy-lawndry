@@ -1,3 +1,4 @@
+import { dropoffOffice } from './campus-laundries.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthedRequest } from './auth.js';
@@ -10,7 +11,7 @@ import { handle, HttpError, parse, round2, zId } from './util.js';
 import { currentWorkspace } from './workspace-context.js';
 
 const campusInput = z.object({
-  studentId: zId, items: z.array(invoiceItemInput).min(1).max(30),
+  studentId: zId, laundryOfficeId: zId.optional(), items: z.array(invoiceItemInput).min(1).max(30),
   express: z.boolean().default(false), tagNo:z.string().trim().max(60).default(''),
   acceptExtra:z.boolean().default(false), quotedAmount:z.number().finite().nonnegative().optional(), note:z.string().trim().max(200).default(''),
   cooldownOverrideUntil: z.iso.datetime().optional(),
@@ -21,6 +22,7 @@ async function campusQuote(input:CampusInput) {
   const [settings,student,catalog,usage] = await Promise.all([
     getSettings(),studentForOrder(input.studentId),listServices(),monthUsage(input.studentId),
   ]);
+  const laundryOfficeId = await dropoffOffice(student.hostel_id, input.laundryOfficeId);
   const items = input.items.map(line=>invoiceItemFor(line,catalog));
   const cooldownUntil = await checkStudentCooldown(input, settings, student.kind);
   const { tagNos, tag_no, basket_cards } = await invoiceCards(settings, input.items.map(line => line.tagNo || input.tagNo));
@@ -34,7 +36,7 @@ async function campusQuote(input:CampusInput) {
     const service = catalog.find(row=>row.id===line.serviceId)!;
     try {
       const priced = await quote({ ...input, ...line, weightKg:item.weight_kg },0,undefined,{
-        settings,student,usage,service,withinUsed:within,tagNo:tagNos[index],cooldownUntil,
+        settings,student,usage,service,withinUsed:within,tagNo:tagNos[index],cooldownUntil,laundryOfficeId,
       });
       first ??= priced;
       item.tag_no = tagNos[index];
@@ -77,7 +79,7 @@ campusInvoices.post('/orders',handle(async(req,res)=>{
       if(existing.student_id!==input.studentId) throw new HttpError(409,'This request already belongs to another order.');
       return {id:existing.id,duplicate:true};
     }
-    if (input.tagNo || input.items.some(line => line.tagNo)) await db.lockRow('workspaces', currentWorkspace().id);
+    await db.lockRow('workspaces', currentWorkspace().id);
     const q=await campusQuote(input);
     checkQuotedAmount(input.quotedAmount, q.amount);
     const order=await persistQuotedOrder(actor,q,input.note || null,key);

@@ -4,7 +4,7 @@ import { CounterShiftClose } from './shift-close';
 import { OfficeStudentForm, type ClaimCode } from './add-student';
 import { InvoiceItems, InvoiceSummary, blankLine, type InvoiceLine, type InvoiceQuote } from './invoice';
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { Announcement, Hostel, api, ApiError, Order, Service, Student, User } from './api';
+import { Announcement, Hostel, LaundryOffice, api, ApiError, Order, Service, Student, User } from './api';
 import { selectedWorkspace, selectWorkspace } from './platform';
 import { CustomersList, RetailCounter } from './retail-counter';
 import { ChangePassword } from './auth';
@@ -16,6 +16,7 @@ import { Avatar, Brand, Button, Empty, ErrorNote, Field, Icon, IconName, Loading
 type Summary = {
   today: { received: number; kg: number; clothes: number; delivered: number; collected: number };
   open: { received: number; washing: number; ready: number; late: number; unconfirmed?: number };
+  laundry_offices?: LaundryOffice[];
   pending_students: number; room_changes: number; services: Service[]; open_complaints: number; dues: number; settings: OpsSettings; announcements: Announcement[];
 };
 
@@ -84,7 +85,9 @@ function CounterWorkspace({ user, onSignOut, onUser, onAdmin, locationPicker, re
         {page === 'counter' && retail && (retailOrder ? <Created o={retailOrder} onNext={()=>setRetailOrder(null)} onOpen={()=>setOrderId(retailOrder.id)}/> :
           !s ? sum.error ? <ErrorNote error={sum.error} retry={sum.reload}/> : <Loading/> :
           <RetailCounter settings={s.settings} services={s.services} onCreated={order=>{setRetailOrder(order);refresh();}}/>)}
-        {page === 'counter' && !retail && <Counter settings={s?.settings} services={s?.services ?? []} onCreated={refresh} openOrder={setOrderId} openStudent={setStudentId} pending={s?.pending_students ?? 0} notices={s?.announcements ?? []} />}
+        {page === 'counter' && !retail && (s ? <Counter settings={s.settings} services={s.services} offices={s.laundry_offices ?? []}
+          onCreated={refresh} openOrder={setOrderId} openStudent={setStudentId} pending={s.pending_students} notices={s.announcements} />
+          : <div className="sf-page"><h1>{translate("New order")}</h1>{sum.error ? <ErrorNote error={sum.error} retry={sum.reload} /> : <Loading />}</div>)}
         {page === 'pickup' && <Pickup retail={retail} settings={s?.settings} onDone={refresh} openOrder={setOrderId} isAdmin={isAdmin} />}
         {page === 'orders' && <Orders retail={retail} summary={s} onChanged={refresh} openOrder={setOrderId} />}
         {page === 'students' && retail && <div className="sf-page"><CustomersList openOrder={setOrderId}/></div>}
@@ -155,19 +158,38 @@ type Quote = InvoiceQuote & { expected_at:string; cooldown_override_until?: stri
 /** The server's answer when an order is over a free limit: remove kg, or (if allowed) charge for them. */
 type OverLimit = { lineIndex:number; code: 'OVER_LIMIT'; extra_kg: number; keep_kg: number; can_charge: boolean; extra_charge?: number; rate?: number };
 
-function Counter({ settings, services, onCreated, openOrder, openStudent, pending, notices }: { settings?: OpsSettings; services: Service[]; onCreated: () => void; openOrder: (id: number) => void; openStudent: (id: number) => void; pending: number; notices: Announcement[] }) {
+function Counter({ settings, services, offices, onCreated, openOrder, openStudent, pending, notices }: { settings?: OpsSettings; services: Service[]; offices: LaundryOffice[]; onCreated: () => void; openOrder: (id: number) => void; openStudent: (id: number) => void; pending: number; notices: Announcement[] }) {
   const [student, setStudent] = useState<CounterStudent | null>(null);
   const [created, setCreated] = useState<Order | null>(null);
+  const officeKey = 'ej-laundry-office-' + selectedWorkspace();
+  const [officeChoice, setOfficeChoice] = useState(() => {
+    try { return sessionStorage.getItem(officeKey) ?? ''; } catch { return ''; }
+  });
+  const office = offices.length === 1 ? offices[0] : offices.find(row => String(row.id) === officeChoice);
+  function chooseOffice(value: string) {
+    setOfficeChoice(value);
+    setStudent(null);
+    try { sessionStorage.setItem(officeKey, value); } catch { /* storage unavailable */ }
+  }
   if (created) return <Created o={created} onNext={() => { setCreated(null); setStudent(null); }} onOpen={() => openOrder(created.id)} />;
   return (
     <div className="sf-page counter">
       <header className="intake-heading"><h1>{translate("New order")}</h1></header>
-      {!student ? (
+      {!!offices.length && <div className="intake-office">
+        <Icon name="building" size={22} />
+        {offices.length > 1 && !student ? <Field label={translate("Drop-off office")} hint={office?.location}>
+          <select value={String(office?.id ?? '')} onChange={event => chooseOffice(event.target.value)}>
+            <option value="">{translate("Choose a laundry office")}</option>
+            {offices.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+          </select>
+        </Field> : <div><small>{translate("Drop-off office")}</small><strong>{office?.name}</strong><p>{office?.location}</p></div>}
+      </div>}
+      {offices.length > 0 && !office ? <p className="muted">{translate("Choose the office where you are taking laundry.")}</p> : !student ? (
           <div className="counter-cols intake-start">
             <section className="counter-find">
               <h2>{translate("Find a student")}</h2>
               <p className="muted">{translate("Scan their Everjoy QR or search by ID card, name or room.")}</p>
-              <FindStudent onFound={setStudent} />
+              <FindStudent key={office?.id} officeId={office?.id} onFound={setStudent} />
             </section>
             {(pending > 0 || notices.length > 0) &&
             <div className="counter-side">
@@ -176,28 +198,39 @@ function Counter({ settings, services, onCreated, openOrder, openStudent, pendin
             </div>}
           </div>
       ) : (
-        <OrderForm student={student} settings={settings} services={services} onChangeStudent={() => setStudent(null)} onStudent={setStudent}
+        <OrderForm student={student} officeId={office?.id} settings={settings} services={services} onChangeStudent={() => setStudent(null)} onStudent={setStudent}
           onCreated={o => { setCreated(o); onCreated(); }} openOrder={openOrder} openStudent={openStudent} />
       )}
     </div>
   );
 }
 
-function FindStudent({ onFound }: { onFound: (s: CounterStudent) => void }) {
+function FindStudent({ officeId, onFound }: { officeId?: number; onFound: (s: CounterStudent) => void }) {
   const [code, setCode] = useState('');
   const [scan, setScan] = useState(false);
   const [suggestions, setSuggestions] = useState<Student[] | null>(null);
   const { busy, error, setError, submit } = useFormAction();
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
+  const lookupVersion = useRef(0);
+  useEffect(() => {
+    input.current?.focus();
+    return () => { lookupVersion.current++; };
+  }, []);
+  const officeQuery = officeId ? `&laundryOfficeId=${officeId}` : '';
   const lookup = async (value = code) => {
     if (!value.trim()) return;
-    const r = await submit(() => api<{ student: CounterStudent | null; suggestions: Student[] }>(`/ops/students/lookup?code=${encodeURIComponent(value)}`));
-    if (!r) return;
+    const version = ++lookupVersion.current;
+    setSuggestions(null);
+    const r = await submit(() => api<{ student: CounterStudent | null; suggestions: Student[] }>(`/ops/students/lookup?code=${encodeURIComponent(value)}${officeQuery}`));
+    if (!r || version !== lookupVersion.current) return;
     if (r.student) onFound(r.student);
     else { setSuggestions(r.suggestions); if (!r.suggestions.length) setError(translate("No student with ID “{value1}”. Ask them to register on the website first.", { value1: value })); }
   };
-  const pick = async (id: number) => { const r = await submit(() => api<CounterStudent>(`/ops/students/${id}`)); if (r) onFound(r); };
+  const pick = async (id: number) => {
+    const version = ++lookupVersion.current;
+    const r = await submit(() => api<CounterStudent>(`/ops/students/${id}?dropoff=1${officeQuery}`));
+    if (r && version === lookupVersion.current) onFound(r);
+  };
   return (
     <div className="find">
       <form className="find-row" onSubmit={(e: FormEvent) => { e.preventDefault(); void lookup(); }}>
@@ -224,8 +257,8 @@ function FindStudent({ onFound }: { onFound: (s: CounterStudent) => void }) {
   );
 }
 
-function OrderForm({ student, settings, services, onChangeStudent, onStudent, onCreated, openOrder, openStudent }: {
-  student: CounterStudent; settings?: OpsSettings; services: Service[]; onChangeStudent: () => void; onStudent: (s: CounterStudent) => void; onCreated: (o: Order) => void; openOrder: (id: number) => void; openStudent: (id: number) => void;
+function OrderForm({ student, officeId, settings, services, onChangeStudent, onStudent, onCreated, openOrder, openStudent }: {
+  student: CounterStudent; officeId?: number; settings?: OpsSettings; services: Service[]; onChangeStudent: () => void; onStudent: (s: CounterStudent) => void; onCreated: (o: Order) => void; openOrder: (id: number) => void; openStudent: (id: number) => void;
 }) {
   const [items,setItems]=useState<InvoiceLine[]>([blankLine(services[0]?.id)]);
   const [express, setExpress] = useState(false);
@@ -250,7 +283,7 @@ function OrderForm({ student, settings, services, onChangeStudent, onStudent, on
   const cardNeeded=!!settings?.card_required;
   const cardMissing = cardNeeded && items.some(line => !line.tagNo?.trim() && !tag);
   const cooldownBlocked = !!cooldown && overrideUntil !== cooldown.until;
-  const body = () => ({ studentId:student.id,items,express,acceptExtra,tagNo:tag,cooldownOverrideUntil:overrideUntil });
+  const body = () => ({ studentId:student.id,laundryOfficeId:officeId,items,express,acceptExtra,tagNo:tag,cooldownOverrideUntil:overrideUntil });
   const quoteKey=JSON.stringify(body());
   const [pricedKey,setPricedKey]=useState('');
   const [refreshQuote,setRefreshQuote]=useState(0);
