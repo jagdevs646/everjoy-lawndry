@@ -32,7 +32,7 @@ type Overview = {
  * On phones the admin tables turn into one card per row (admin.css). Each cell gets its column title
  * as data-label so the card can show "Hostel, room: Boys Hostel 2, B-108". Kept up to date as pages change.
  */
-function useTableLabels(root: React.RefObject<HTMLElement | null>) {
+function useTableLabels(root: React.RefObject<HTMLElement | null>, pageKey: string) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -48,7 +48,7 @@ function useTableLabels(root: React.RefObject<HTMLElement | null>) {
     const mo = new MutationObserver(label);
     mo.observe(el, { childList: true, characterData: true, subtree: true });
     return () => mo.disconnect();
-  }, [root]);
+  }, [root, pageKey]);
 }
 
 /** Bottom tab bar on phones: the pages used most; "More" opens the full menu. */
@@ -135,7 +135,8 @@ function Office({user,onSignOut,onUser,onCounter,place,places,page,query,refresh
   useEffect(() => setDrawer(false), [page]);
   useScrollTop(current.key);
   const mainRef = useRef<HTMLElement>(null);
-  useTableLabels(mainRef);
+  const mainKey = `${current.key}:${query}`;
+  useTableLabels(mainRef, mainKey);
   const changed = () => setBump(b => b + 1);
   const open = { order: setOrderId, student: setStudentId };
 
@@ -179,7 +180,7 @@ function Office({user,onSignOut,onUser,onCounter,place,places,page,query,refresh
             {current.key === '' && <p>{new Date().toLocaleDateString(uiLocale(), { timeZone: place.timezone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>}
           </div>
         </header>
-        <main className="ad-main" key={`${current.key}:${query}`} ref={mainRef}>
+        <main className="ad-main" key={mainKey} ref={mainRef}>
           {!nav.some(n=>n.key===current.key) ? <section className="ad-card"><h2>{translate("Pick a campus or workspace")}</h2><ScopePicker places={places} selected={place} change={pick} specific/></section> : <>
           {current.key === '' && <OverviewPage place={place} version={bump} onPassword={() => setPw(true)} />}
           {current.key === 'register' && <Register open={open} retail={retail} version={bump} place={place} />}
