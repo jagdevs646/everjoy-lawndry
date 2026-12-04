@@ -544,6 +544,22 @@ function Complaints({ onOpenOrder }: { onOpenOrder: (id: number) => void }) {
 
 /* --------------------------------------------------------------- students */
 
+const STUDENT_COLUMNS = [
+  { key: 'name', label: 'Name' },
+  { key: 'card', label: 'ID card no.' },
+  { key: 'mobile', label: 'Mobile phone' },
+  { key: 'joined', label: 'Joined date' },
+  { key: 'room', label: 'Room no.' },
+  { key: 'hostel', label: 'Hostel' },
+  { key: 'account-created', label: 'Account created date' },
+  { key: 'plan', label: 'Hostel plan' },
+  { key: 'month', label: 'This month', numeric: true },
+  { key: 'open', label: 'In progress', numeric: true },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Actions' },
+];
+const STUDENT_COLUMN_KEYS = ['select', ...STUDENT_COLUMNS.map(column => column.key)];
+
 function Students({ open, version }: { open: Openers; version: number }) {
   const [f, setF] = useState(() => officeFilters({ q: '', status: '', hostelId: '', plan: '' }));
   const [sheet, setSheet] = useState<'import' | 'plan' | 'add' | null>(null);
@@ -552,7 +568,7 @@ function Students({ open, version }: { open: Openers; version: number }) {
   const [temp, setTemp] = useState<{ name: string; pass: string } | null>(null);
   const hostels = useLoad(() => api<{ hostels: Hostel[] }>('/public/info'), []);
   const filters = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-  const grid = useGrid('students', [filters]);
+  const grid = useGrid('students', [filters], {}, STUDENT_COLUMN_KEYS);
   const qs = `${filters}${filters ? '&' : ''}limit=${grid.size}&offset=${grid.offset}`;
   const list = useLoad(() => api<{ rows: Student[]; total: number }>(`/ops/students?${qs}`), [qs,version]);
   const { busy, run } = useAction();
@@ -617,20 +633,31 @@ function Students({ open, version }: { open: Openers; version: number }) {
           </div>
           <GridFrame grid={grid} total={list.data.total} shown={rows.length}>
             <table className="ledger fit">
-              <thead><tr>{!leftView && <th className="check-col" />}<th>{translate("Name")}</th><th>{translate("ID card no., mobile")}</th><th>{translate("Hostel, room")}</th><th>{translate("Account")}</th><th>{translate("Hostel plan")}</th><th className="num">{translate("This month")}</th><th className="num">{translate("In progress")}</th><th /></tr></thead>
+              <thead><tr>
+                {!leftView && <th className="check-col" data-column="select" />}
+                {STUDENT_COLUMNS.map(column => <th key={column.key} scope="col" data-column={column.key} className={column.numeric ? 'num' : undefined}>{translate(column.label)}</th>)}
+              </tr></thead>
               <tbody>
                 {rows.map(s => (
                   <tr key={s.id} className={sel.has(s.id) ? 'sel' : ''} onClick={() => open.student(s.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && open.student(s.id)}>
                     {!leftView && <td className="check-col" onClick={e => e.stopPropagation()}><input type="checkbox" checked={sel.has(s.id)} onChange={e => toggle(s.id, e.target.checked)} aria-label={translate("Select {value1}", { value1: s.name })} /></td>}
-                    <td><span className="who-cell"><Avatar name={s.name} photo={s.photo} size={32} /><span><b>{s.name}</b><small>{s.left_at ? translate("Left {value1}", { value1: when(s.left_at, 'date') }) : translate("Joined {value1}", { value1: when(s.created_at, 'date') })}</small></span></span></td>
-                    <td><span className="ord">{s.id_card_no}</span><small>{s.mobile}</small></td>
-                    <td>{s.kind === 'WALKIN' ? <span className="muted">{translate("Walk-in")}</span> : <>{s.hostel_name}, {s.room_no}</>}{s.pending_hostel_id ? <small className="bad">{translate("Moving to")}{" "}{s.pending_hostel_name} {s.pending_room_no}</small> : null}</td>
-                    <td>{s.left_at ? <span className="pill acc-suspended">{translate("Left hostel")}</span> : <span className={`pill acc-${s.status.toLowerCase()}`}>{translate(label[s.status])}</span>}{s.claimable ? <small>{translate("Not claimed")}</small> : s.claimed_at ? <small>{translate("Claimed on")}{" "}{when(s.claimed_at, 'date')}</small> : null}</td>
+                    <td><span className="who-cell"><Avatar name={s.name} photo={s.photo} size={32} /><b>{s.name}</b></span></td>
+                    <td><span className="ord">{s.id_card_no}</span></td>
+                    <td>{s.mobile || <span className="muted">–</span>}</td>
+                    <td>{when(s.created_at, 'date')}</td>
+                    <td>{s.room_no || <span className="muted">–</span>}
+                      {s.pending_room_no && s.pending_room_no !== s.room_no && <small className="bad">{translate("Moving to")}{" "}{s.pending_room_no}</small>}</td>
+                    <td>{s.hostel_name || <span className="muted">–</span>}
+                      {s.pending_hostel_id && s.pending_hostel_id !== s.hostel_id ? <small className="bad">{translate("Moving to")}{" "}{s.pending_hostel_name}</small> : null}</td>
+                    <td>{s.claimable && !s.claimed_at ? <span className="muted">–</span> : when(s.claimed_at ?? s.created_at, 'date')}</td>
                     <td>{s.kind === 'WALKIN' ? <span className="muted">–</span> : s.valid_until || s.valid_from
                       ? <span className={(s.valid_until && s.valid_until < today) || (s.valid_from && s.valid_from > today) ? 'bad' : ''}>{planPeriod(s.valid_from, s.valid_until)}</span>
                       : <span className="muted">{translate("No dates")}</span>}</td>
                     <td className="num">{s.month_orders}<small>{kg(s.month_kg)}</small></td>
                     <td className="num">{s.open_orders || <span className="muted">–</span>}</td>
+                    <td>{s.left_at ? <span className="pill acc-suspended">{translate("Left hostel")}</span> : <span className={`pill acc-${s.status.toLowerCase()}`}>{translate(label[s.status])}</span>}
+                      {s.left_at && <small>{translate("Left {value1}", { value1: when(s.left_at, 'date') })}</small>}
+                      {!!s.claimable && <small>{translate("Not claimed")}</small>}</td>
                     <td className="row-actions" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                       {!!s.claimable && !s.left_at && <Button size="sm" busy={busy} onClick={() => reissue(s)}>{translate("Reissue code")}</Button>}
                       {s.left_at ? <><Button size="sm" busy={busy} onClick={() => restore(s)}>{translate("Restore")}</Button>

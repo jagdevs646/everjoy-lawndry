@@ -9,7 +9,7 @@ import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Icon } from './ui';
 
 type RowHeight = 'compact' | 'normal' | 'tall';
-type Prefs = { size: number; height: RowHeight; wrap: boolean; widths: Record<number, number> };
+type Prefs = { size: number; height: RowHeight; wrap: boolean; widths: Record<string, number> };
 const DEFAULTS: Prefs = { size: 100, height: 'normal', wrap: false, widths: {} };
 const MIN_SIZE = 10, MAX_SIZE = 1000, MIN_COL = 48;
 
@@ -23,14 +23,20 @@ function savePrefs(id: string, p: Prefs) {
 const wide = () => window.matchMedia('(min-width: 761px)').matches;
 
 /** Page and rows-per-page for one table. `resetOn` (filters, search) goes back to page 1. */
-export function useGrid(id: string, resetOn: unknown[] = [], start: Partial<Prefs> = {}) {
-  const [prefs, setPrefsRaw] = useState<Prefs>(() => loadPrefs(id, start));
+export function useGrid(id: string, resetOn: unknown[] = [], start: Partial<Prefs> = {}, columnKeys?: readonly string[]) {
+  const [prefs, setPrefsRaw] = useState<Prefs>(() => {
+    const saved = loadPrefs(id, start);
+    if (!columnKeys) return saved;
+    const widths = Object.fromEntries(Object.entries(saved.widths).filter(([column]) => columnKeys.includes(column)));
+    return { ...saved, widths };
+  });
   const [page, setPage] = useState(0);
   const setPrefs = (p: Partial<Prefs>) => setPrefsRaw(cur => { const next = { ...cur, ...p }; savePrefs(id, next); return next; });
   useEffect(() => setPage(0), resetOn);   // eslint-disable-line react-hooks/exhaustive-deps
   return { id, prefs, setPrefs, page, setPage, size: prefs.size, offset: page * prefs.size };
 }
 export type Grid = ReturnType<typeof useGrid>;
+const columnKey = (cell: HTMLTableCellElement, index: number) => cell.dataset.column ?? String(index);
 
 /** The rows per page box: type a number, it applies when you press Enter or leave the box. */
 function SizeBox({ value, onChange }: { value: number; onChange: (n: number) => void }) {
@@ -76,11 +82,11 @@ export function GridFrame({ grid, total, shown, children, extra }: { grid: Grid;
   prefsRef.current = prefs;
 
   // Column widths: applied to the header cells; the table switches to fixed layout once any is set.
-  const applyWidths = (widths: Record<number, number>) => {
+  const applyWidths = (widths: Record<string, number>) => {
     const table = box.current?.querySelector('table');
     if (!table) return;
     const ths = [...table.querySelectorAll<HTMLTableCellElement>('thead th')];
-    const fixed = wide() && Object.keys(widths).length > 0;
+    const fixed = wide() && ths.some((th, i) => widths[columnKey(th, i)] !== undefined);
     if (!fixed) {
       table.style.tableLayout = ''; table.style.width = ''; table.style.minWidth = '';
       ths.forEach(th => { th.style.width = ''; });
@@ -89,7 +95,7 @@ export function GridFrame({ grid, total, shown, children, extra }: { grid: Grid;
     // Columns not set yet keep the width they have now, so nothing jumps.
     const current = ths.map(th => th.getBoundingClientRect().width);
     let sum = 0;
-    ths.forEach((th, i) => { const w = Math.max(MIN_COL, Math.round(widths[i] ?? current[i])); th.style.width = `${w}px`; sum += w; });
+    ths.forEach((th, i) => { const w = Math.max(MIN_COL, Math.round(widths[columnKey(th, i)] ?? current[i])); th.style.width = `${w}px`; sum += w; });
     table.style.tableLayout = 'fixed';
     table.style.width = `${sum}px`;
     table.style.minWidth = '0';
@@ -102,6 +108,7 @@ export function GridFrame({ grid, total, shown, children, extra }: { grid: Grid;
     const ths = [...table.querySelectorAll<HTMLTableCellElement>('thead th')];
     ths.forEach((th, i) => {
       if (th.querySelector(':scope > .col-resize')) return;
+      const key = columnKey(th, i);
       const handle = document.createElement('span');
       handle.className = 'col-resize';
       handle.title = 'Drag to resize. Double-click to reset.';
@@ -113,17 +120,23 @@ export function GridFrame({ grid, total, shown, children, extra }: { grid: Grid;
         try { handle.setPointerCapture(e.pointerId); } catch { /* the page-wide listeners below still follow the pointer */ }
         const startX = e.clientX;
         // Freeze the current widths of all columns first.
-        const all = Object.fromEntries(ths.map((t, j) => [j, prefsRef.current.widths[j] ?? t.getBoundingClientRect().width]));
-        const startW = all[i];
+        const headers = [...table.querySelectorAll<HTMLTableCellElement>('thead th')];
+        const all = Object.fromEntries(headers.map((t, j) => {
+          const k = columnKey(t, j);
+          return [k, prefsRef.current.widths[k] ?? t.getBoundingClientRect().width];
+        }));
+        const startW = all[key];
         document.body.classList.add('col-resizing');
-        const move = (m: PointerEvent) => { all[i] = Math.max(MIN_COL, startW + m.clientX - startX); applyWidths(all); };
+        const move = (m: PointerEvent) => { all[key] = Math.max(MIN_COL, startW + m.clientX - startX); applyWidths(all); };
         const up = (u: PointerEvent) => {
           move(u);
           window.removeEventListener('pointermove', move);
           window.removeEventListener('pointerup', up);
           window.removeEventListener('pointercancel', up);
           document.body.classList.remove('col-resizing');
-          setPrefs({ widths: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, Math.round(v)])) });
+          const resized = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, Math.round(v)]));
+          // A named column can be hidden by a view filter, so keep its saved width.
+          setPrefs({ widths: th.dataset.column ? { ...prefsRef.current.widths, ...resized } : resized });
         };
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
@@ -132,7 +145,7 @@ export function GridFrame({ grid, total, shown, children, extra }: { grid: Grid;
       handle.addEventListener('dblclick', e => {
         e.stopPropagation();
         const next = { ...prefsRef.current.widths };
-        delete next[i];
+        delete next[key];
         setPrefs({ widths: next });
       });
       handle.addEventListener('click', e => e.stopPropagation());
