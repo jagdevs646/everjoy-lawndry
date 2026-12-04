@@ -686,12 +686,28 @@ function Students({ open, version }: { open: Openers; version: number }) {
 
 type StaffRow = { id: number; name: string; login_id: string; mobile: string | null; role: 'STAFF' | 'ADMIN'; active: number; created_at: string; month_received: number; month_delivered: number; month_collected: number; last_active: string | null };
 
+const STAFF_COLUMNS = [
+  { key: 'name', label: 'Name' },
+  { key: 'username', label: 'Username' },
+  { key: 'mobile', label: 'Mobile phone' },
+  { key: 'role', label: 'Role' },
+  { key: 'workspaces', label: 'Workspaces' },
+  { key: 'account-created', label: 'Account created date' },
+  { key: 'taken', label: 'Taken this month', numeric: true },
+  { key: 'handed-over', label: 'Handed over', numeric: true },
+  { key: 'collected', label: 'Collected', numeric: true },
+  { key: 'last-active', label: 'Last active' },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Actions' },
+];
+const STAFF_COLUMN_KEYS = STAFF_COLUMNS.map(column => column.key);
+
 function Staff({ me, readOnly, places }: { me: User; readOnly:boolean; places:Place[] }) {
   const list = useLoad(() => api<{ rows: StaffRow[] }>('/admin/staff'), []);
   const access = useLoad(()=>api<{rows:{user_id:number;workspace_id:number}[]}>('/admin/staff/access'),[]);
   const [editingAccess,setEditingAccess] = useState<StaffRow|null>(null);
   const assigned=(id:number)=>access.data?.rows.filter(a=>a.user_id===id).map(a=>a.workspace_id) || [];
-  const grid = useGrid('staff');
+  const grid = useGrid('staff', [], {}, STAFF_COLUMN_KEYS);
   const staffRows = list.data?.rows.slice(grid.offset, grid.offset + grid.size) ?? [];
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -714,13 +730,20 @@ function Staff({ me, readOnly, places }: { me: User; readOnly:boolean; places:Pl
       {!list.data ? <Loading /> : (
         <GridFrame grid={grid} total={list.data.rows.length} shown={staffRows.length}>
           <table className="ledger fit">
-            <thead><tr><th>{translate("Name")}</th><th>{translate("Username")}</th><th>{translate("Role")}</th><th className="num">{translate("Taken this month")}</th><th className="num">{translate("Handed over")}</th><th className="num">{translate("Collected")}</th><th>{translate("Last active")}</th><th>{translate("Account")}</th><th /></tr></thead>
+            <thead><tr>
+              {STAFF_COLUMNS.map(column => <th key={column.key} scope="col" data-column={column.key} className={column.numeric ? 'num' : undefined}>{translate(column.label)}</th>)}
+            </tr></thead>
             <tbody>
               {staffRows.map(s => (
                 <tr key={s.id} className={s.active ? '' : 'off'}>
                   <td><b>{s.name}</b>{s.id === me.id && <small>{translate("You")}</small>}</td>
                   <td className="ord">{s.login_id}</td>
-                  <td>{s.role === 'ADMIN' ? translate("Admin") : translate("Counter staff")}{s.mobile ? <small>{s.mobile}</small> : null}{s.role==='STAFF' && access.data && <small>{places.filter(w=>assigned(s.id).includes(w.id)).map(w=>w.name).join(', ') || translate("No access yet")}</small>}</td>
+                  <td>{s.mobile || <span className="muted">–</span>}</td>
+                  <td>{s.role === 'ADMIN' ? translate("Admin") : translate("Counter staff")}</td>
+                  <td>{s.role === 'ADMIN' ? translate("All workspaces") : access.data
+                    ? places.filter(w => assigned(s.id).includes(w.id)).map(w => w.name).join(', ') || translate("No access yet")
+                    : <span className="muted">–</span>}</td>
+                  <td>{when(s.created_at, 'date')}</td>
                   <td className="num">{s.month_received}</td>
                   <td className="num">{s.month_delivered}</td>
                   <td className="num">{rupees(s.month_collected)}</td>
