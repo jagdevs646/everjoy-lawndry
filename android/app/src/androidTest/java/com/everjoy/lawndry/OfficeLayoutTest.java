@@ -159,6 +159,18 @@ public class OfficeLayoutTest {
                 assertTrue("Garment inputs are too short", garment.getDouble(2) >= 44);
                 evaluate(activity, "document.querySelector('.service-form-sheet [aria-label=Close]').click()");
                 Log.i("EverjoyLayout", "Garment editor width=390 bounds=" + garment);
+            evaluate(activity, "location.hash='/w/CAMPUS/students'");
+            waitFor(activity, "!!document.querySelector('th[data-column=account-created]') && " +
+                "!!document.querySelector('td[data-label=\"Account created date\"]')");
+            String[] expected = {"Name","ID card no.","Mobile phone","Joined date","Room no.","Hostel",
+                "Account created date","Hostel plan","This month","In progress","Status","Actions"};
+            JSONArray headers = new JSONArray(evaluate(activity,
+                "Array.from(document.querySelectorAll('table.ledger th[data-column]:not(.check-col)'), e=>e.textContent.trim())"));
+            assertEquals(expected.length, headers.length());
+            for (int i = 0; i < expected.length; i++) assertEquals(expected[i], headers.getString(i));
+            assertEquals("Student cards must fit the phone", "true",
+                evaluate(activity, "document.documentElement.scrollWidth <= innerWidth"));
+            Log.i("EverjoyLayout", "Student register column separation and status order verified at 390 CSS px");
             measureLaundryOffices(activity);
         }
     }
