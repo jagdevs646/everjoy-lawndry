@@ -33,17 +33,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 class EverjoyBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(PrivacyScreenPlugin())
-    }
 #if targetEnvironment(simulator)
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        guard ProcessInfo.processInfo.environment["EVERJOY_VERIFY_SIGN_IN"] == "1",
-              let web = bridge?.webView else { return }
-        Task { await verifySignIn(web) }
+        Task { await verifySignIn() }
+#endif
     }
 
-    private func verifySignIn(_ web: WKWebView) async {
+#if targetEnvironment(simulator)
+    private func verifySignIn() async {
+        NSLog("Everjoy simulator sign-in check started")
         for _ in 0..<120 {
+            guard let web = bridge?.webView else {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                continue
+            }
             let ready = try? await web.evaluateJavaScript(
                 "document.querySelector('.login-setup') !== null", in: nil, contentWorld: .page
             )
@@ -103,9 +105,14 @@ class EverjoyBridgeViewController: CAPBridgeViewController {
     }
 
     private func writeVerification(_ result: String) {
-        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("sign-in-verification.txt")
-        try? result.write(to: file, atomically: true, encoding: .utf8)
+        NSLog("Everjoy simulator sign-in check: %@", result)
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try result.write(to: folder.appendingPathComponent("sign-in-verification.txt"), atomically: true, encoding: .utf8)
+        } catch {
+            NSLog("Could not save the sign-in result: %@", String(describing: error))
+        }
     }
 #endif
 

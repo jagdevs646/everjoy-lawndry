@@ -38,8 +38,7 @@ simctl("boot", udid, timeout=120)
 # finishes waiting for the simulator's unrelated system migrations.
 until("Simulator app installation did not become available", 330, lambda: simctl("install", udid, str(app)))
 print("Installed Everjoy", flush=True)
-env = {**os.environ, "SIMCTL_CHILD_EVERJOY_VERIFY_SIGN_IN": "1"}
-pid = until("Everjoy did not launch", 90, lambda: simctl("launch", udid, bundle, env=env))
+pid = until("Everjoy did not launch", 90, lambda: simctl("launch", udid, bundle))
 print(f"Launched {pid}", flush=True)
 container = Path(simctl("get_app_container", udid, bundle, "data"))
 result = container / "Documents/sign-in-verification.txt"
@@ -49,5 +48,10 @@ while not result.is_file() and time.monotonic() < deadline:
 message = result.read_text() if result.is_file() else "No WKWebView verification result"
 print(message, flush=True)
 if not message.startswith("PASS iOS WKWebView:"):
+    try:
+        print(simctl("spawn", udid, "log", "show", "--last", "4m", "--predicate",
+                     'eventMessage CONTAINS "Everjoy simulator sign-in check"'), flush=True)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        print(error, flush=True)
     raise SystemExit(1)
 simctl("io", udid, "screenshot", str(directory / "everjoy-ios-simulator.png"))
