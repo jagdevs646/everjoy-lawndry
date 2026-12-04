@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -158,6 +159,57 @@ public class OfficeLayoutTest {
                 assertTrue("Garment inputs are too short", garment.getDouble(2) >= 44);
                 evaluate(activity, "document.querySelector('.service-form-sheet [aria-label=Close]').click()");
                 Log.i("EverjoyLayout", "Garment editor width=390 bounds=" + garment);
+            measureLaundryOffices(activity);
         }
     }
+    private void setInput(ActivityScenario<MainActivity> activity, String selector, String value) throws Exception {
+        evaluate(activity, "(() => {const e=document.querySelector(" + JSONObject.quote(selector) +
+            "); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e," +
+            JSONObject.quote(value) + "); e.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    }
+
+    private void createLaundryOffice(ActivityScenario<MainActivity> activity, String name, String location, String hostel) throws Exception {
+        evaluate(activity, "document.querySelector('.laundry-directory button').click()");
+        waitFor(activity, "!!document.querySelector('.laundry-hostel-options input')");
+        setInput(activity, "[role=dialog] input[maxlength='80']", name);
+        setInput(activity, "[role=dialog] textarea", location);
+        evaluate(activity, "Array.from(document.querySelectorAll('.laundry-hostel-options label')).find(e=>e.textContent.trim()===" +
+            JSONObject.quote(hostel) + ").querySelector('input').click()");
+        evaluate(activity, "document.querySelector('[role=dialog] form').requestSubmit()");
+        waitFor(activity, "Array.from(document.querySelectorAll('.laundry-office-list h3')).some(e=>e.textContent===" + JSONObject.quote(name) + ")");
+    }
+
+    private void chooseLaundryOffice(ActivityScenario<MainActivity> activity, String name) throws Exception {
+        evaluate(activity, "(() => {const e=document.querySelector('.intake-office select');" +
+            "e.value=Array.from(e.options).find(o=>o.textContent===" + JSONObject.quote(name) +
+            ").value;e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        waitFor(activity, "!!document.querySelector('#idcard')");
+    }
+
+    private void measureLaundryOffices(ActivityScenario<MainActivity> activity) throws Exception {
+        evaluate(activity, "location.hash='/w/CAMPUS/settings?section=laundry'");
+        waitFor(activity, "!!document.querySelector('.laundry-directory button')");
+        createLaundryOffice(activity, "North Laundry", "Library gate", "Girls Hostel 1");
+        createLaundryOffice(activity, "South Laundry", "Block B, ground floor", "Boys Hostel 2");
+        assertEquals("Office directory must fit the phone", "true",
+            evaluate(activity, "document.documentElement.scrollWidth<=innerWidth"));
+        evaluate(activity, "document.querySelector('.ad-counter-btn').click()");
+        waitFor(activity, "!!document.querySelector('.workspace-chooser button')");
+        evaluate(activity, "Array.from(document.querySelectorAll('.workspace-chooser button')).find(e=>e.textContent.startsWith('Campus')).click()");
+        waitFor(activity, "!!document.querySelector('.intake-office select')");
+        assertEquals("Office must be selected before searching", "true", evaluate(activity, "!document.querySelector('#idcard')"));
+
+        chooseLaundryOffice(activity, "North Laundry");
+        setInput(activity, "#idcard", "EJS:EJ2026006");
+        evaluate(activity, "document.querySelector('.find-row').requestSubmit()");
+        waitFor(activity, "document.querySelector('[role=alert]')?.textContent.includes('South Laundry (Block B, ground floor)') === true");
+        assertEquals("Wrong office warning must fit Android WebView", "true", evaluate(activity, "document.documentElement.scrollWidth<=innerWidth"));
+        assertEquals("Wrong office must not open the intake form", "true", evaluate(activity, "!document.querySelector('.order-form')"));
+        chooseLaundryOffice(activity, "South Laundry");
+        setInput(activity, "#idcard", "EJS:EJ2026006");
+        evaluate(activity, "document.querySelector('.find-row').requestSubmit()");
+        waitFor(activity, "!!document.querySelector('.order-form')");
+        Log.i("EverjoyLayout", "Campus laundry offices and wrong-counter warning verified in Android WebView at 390 CSS px");
+    }
+
 }
