@@ -163,12 +163,15 @@ public class OfficeLayoutTest {
                 "Account created date","Hostel plan","This month","In progress","Status","Actions"});
             measurePeopleColumns(activity, "staff", new String[] {"Name","Username","Mobile phone","Role","Workspaces",
                 "Account created date","Taken this month","Handed over","Collected","Last active","Status","Actions"});
+            measureStaffDetails(activity);
             measureLaundryOffices(activity);
         }
     }
     private void measurePeopleColumns(ActivityScenario<MainActivity> activity, String route, String[] expected) throws Exception {
         evaluate(activity, "location.hash='/w/CAMPUS/" + route + "'");
+        String uniqueColumn = route.equals("staff") ? "workspaces" : "hostel";
         waitFor(activity, "location.hash === '#/w/CAMPUS/" + route + "' && " +
+            "!!document.querySelector('th[data-column=" + uniqueColumn + "]') && " +
             "!!document.querySelector('th[data-column=account-created]') && " +
             "!!document.querySelector('td[data-label=\"Account created date\"]')");
         JSONArray headers = new JSONArray(evaluate(activity,
@@ -178,6 +181,21 @@ public class OfficeLayoutTest {
         assertEquals(route + " cards must fit the phone", "true",
             evaluate(activity, "document.documentElement.scrollWidth <= innerWidth"));
         Log.i("EverjoyLayout", route + " register column separation and status order verified at 390 CSS px");
+    }
+
+    private void measureStaffDetails(ActivityScenario<MainActivity> activity) throws Exception {
+        waitFor(activity, "!!document.querySelector('.staff-directory tbody tr button')");
+        assertEquals("Staff actions should be behind the Open button", "true", evaluate(activity,
+            "Array.from(document.querySelectorAll('.staff-directory tbody tr')).every(row=>row.querySelectorAll('button').length===1)"));
+        evaluate(activity, "Array.from(document.querySelectorAll('.staff-directory tbody tr')).find(row=>" +
+            "row.querySelector('td.ord')?.textContent==='STAFF1').click()");
+        waitFor(activity, "Array.from(document.querySelectorAll('.staff-detail-actions button')).some(e=>e.textContent==='Edit access')");
+        assertEquals("Staff details must show all four actions", "true", evaluate(activity,
+            "Array.from(document.querySelectorAll('.staff-detail-actions button'), e=>e.textContent).join(',')==='Work,Edit access,Reset password,Switch off'"));
+        assertEquals("Staff details must fit the phone", "true", evaluate(activity,
+            "document.querySelector('.staff-detail').scrollWidth <= document.querySelector('.staff-detail').clientWidth"));
+        evaluate(activity, "document.querySelector('[role=dialog] [aria-label=Close]').click()");
+        Log.i("EverjoyLayout", "Staff details actions verified in the Android WebView");
     }
 
     private void setInput(ActivityScenario<MainActivity> activity, String selector, String value) throws Exception {
