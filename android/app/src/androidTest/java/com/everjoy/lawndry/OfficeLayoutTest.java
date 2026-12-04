@@ -55,24 +55,46 @@ public class OfficeLayoutTest {
                     evaluate(activity, "document.documentElement.scrollWidth<=innerWidth"));
                 Log.i("EverjoyLayout", "Bundled sign-in language verified: " + language[0]);
             }
-            assertEquals("Tag illustration should stay off the phone form", "true",
-                evaluate(activity, "innerWidth >= 900 || document.querySelector('.demo-tag').getBoundingClientRect().width === 0"));
-            double tagDensity = Double.parseDouble(evaluate(activity, "devicePixelRatio"));
-            activity.onActivity(a -> {
-                WebView web = a.getBridge().getWebView();
-                ViewGroup.LayoutParams params = web.getLayoutParams();
-                params.width = (int)Math.round(1280 * tagDensity);
-                web.setLayoutParams(params);
-            });
-            waitFor(activity, "innerWidth === 1280 && document.querySelector('.demo-tag').getBoundingClientRect().width > 0");
-            JSONArray artwork = new JSONArray(evaluate(activity,
-                "[matchMedia('(prefers-reduced-motion: reduce)').matches," +
-                "getComputedStyle(document.querySelector('.demo-tag-hanger')).animationName," +
-                "getComputedStyle(document.querySelector('.public-art')).backgroundImage]"));
-            assertEquals("Tag should honor the system motion preference",
-                artwork.getBoolean(0) ? "none" : "tag-swing", artwork.getString(1));
-            assertTrue("Wide sign-in uses the linen artwork", artwork.getString(2).contains("sign-in-linen"));
-            Log.i("EverjoyLayout", "Sign-in tag verified at 1280 CSS px with animation=" + artwork.getString(1));
+            for (int width : new int[] {320, 768, 1280, 390}) {
+                double density = Double.parseDouble(evaluate(activity, "devicePixelRatio"));
+                activity.onActivity(a -> {
+                    WebView web = a.getBridge().getWebView();
+                    ViewGroup.LayoutParams params = web.getLayoutParams();
+                    params.width = (int)Math.round(width * density);
+                    web.setLayoutParams(params);
+                });
+                waitFor(activity, "innerWidth === " + width + " && document.querySelector('.demo-tag').getBoundingClientRect().width > 0");
+                JSONArray artwork = new JSONArray(evaluate(activity,
+                    "[matchMedia('(prefers-reduced-motion: reduce)').matches," +
+                    "getComputedStyle(document.querySelector('.demo-tag-hanger')).animationName," +
+                    "getComputedStyle(document.querySelector('.public-art')).backgroundImage," +
+                    "document.documentElement.scrollWidth," +
+                    "Array.from(document.querySelectorAll('.login-setup a'), a=>a.getBoundingClientRect().height)]"));
+                assertEquals("Tag should honor the system motion preference",
+                    artwork.getBoolean(0) ? "none" : "tag-swing", artwork.getString(1));
+                assertTrue("Sign-in uses the linen artwork", artwork.getString(2).contains("sign-in-linen"));
+                assertTrue("Sign-in should fit the WebView", artwork.getInt(3) <= width);
+                JSONArray actions = artwork.getJSONArray(4);
+                assertEquals("Every account setup choice should be visible", 3, actions.length());
+                for (int i = 0; i < actions.length(); i++) assertTrue("Account setup link is too short", actions.getDouble(i) >= 44);
+                Log.i("EverjoyLayout", "Sign-in artwork and account links verified at " + width + " CSS px");
+            }
+            for (String[] flow : new String[][] {
+                {"register", "Register", "5"},
+                {"claim", "Have a claim code?", "2"},
+                {"customer", "Create a customer account", "4"}
+            }) {
+                evaluate(activity, "document.querySelector('.login-setup a[href=\"#/" + flow[0] + "\"]').click()");
+                waitFor(activity, "document.querySelector('h1')?.textContent==='" + flow[1] + "'");
+                waitFor(activity, "document.querySelectorAll('.auth-card [required]:not(input[type=password])').length >= " + flow[2]);
+                evaluate(activity, "document.querySelector('.auth-back').click()");
+                waitFor(activity, "document.querySelector('h1')?.textContent==='Sign in'");
+            }
+            evaluate(activity, "document.querySelector('.login-recovery').click()");
+            waitFor(activity, "document.querySelector('h1')?.textContent==='Forgot password'");
+            evaluate(activity, "document.querySelector('.auth-back').click()");
+            waitFor(activity, "document.querySelector('h1')?.textContent==='Sign in'");
+            assertEquals("Student guide is available", "true", evaluate(activity, "!!document.querySelector('.login-links a[href=\"guide/students.html\"]')"));
 
             evaluate(activity, "(() => {" +
                 "const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;" +

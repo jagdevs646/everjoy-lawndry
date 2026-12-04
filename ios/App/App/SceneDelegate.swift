@@ -1,5 +1,8 @@
 import UIKit
 import Capacitor
+#if targetEnvironment(simulator)
+import WebKit
+#endif
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -31,6 +34,79 @@ class EverjoyBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(PrivacyScreenPlugin())
     }
+#if targetEnvironment(simulator)
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard ProcessInfo.processInfo.environment["EVERJOY_VERIFY_SIGN_IN"] == "1",
+              let web = bridge?.webView else { return }
+        verifySignIn(web, attempts: 120)
+    }
+
+    private func verifySignIn(_ web: WKWebView, attempts: Int) {
+        web.evaluateJavaScript("document.querySelector('.login-setup') !== null") { ready, _ in
+            guard ready as? Bool == true else {
+                if attempts > 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        self.verifySignIn(web, attempts: attempts - 1)
+                    }
+                } else {
+                    self.writeVerification("Sign-in did not appear")
+                }
+                return
+            }
+            web.callAsyncJavaScript(#"""
+                const wait = async predicate => {
+                  for (let n = 0; n < 100; n++) {
+                    if (predicate()) return;
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                  }
+                  throw new Error('Timed out: ' + predicate);
+                };
+                const click = selector => document.querySelector(selector).click();
+                const heading = text => document.querySelector('h1')?.textContent === text;
+                const tag = document.querySelector('.demo-tag').getBoundingClientRect();
+                const links = [...document.querySelectorAll('.login-setup a')];
+                const animation = getComputedStyle(document.querySelector('.demo-tag-hanger')).animationName;
+                if (document.documentElement.dataset.device !== 'app' || tag.width < 100 ||
+                    animation !== (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'tag-swing') ||
+                    document.documentElement.scrollWidth > innerWidth || links.length !== 3 ||
+                    links.some(link => link.getBoundingClientRect().height < 44)) {
+                  throw new Error('Missing or clipped app artwork or account actions');
+                }
+                for (const [route, title, input] of [
+                  ['register', 'Register', '[autocomplete="tel-national"]'],
+                  ['claim', 'Have a claim code?', '[autocomplete="one-time-code"]'],
+                  ['customer', 'Create a customer account', '[autocomplete="street-address"]']
+                ]) {
+                  click('.login-setup a[href="#/' + route + '"]');
+                  await wait(() => heading(title) && document.querySelector(input));
+                  click('.auth-back');
+                  await wait(() => heading('Sign in'));
+                }
+                click('.login-recovery');
+                await wait(() => heading('Forgot password'));
+                click('.auth-back');
+                await wait(() => heading('Sign in'));
+                if (!document.querySelector('.login-links a[href="guide/students.html"]')) {
+                  throw new Error('Student guide unavailable');
+                }
+                return 'PASS iOS WKWebView: artwork, layout and account actions at ' + innerWidth + ' CSS px';
+                """#, arguments: [:], in: nil, contentWorld: .page) { result in
+                switch result {
+                case .success(let value): self.writeVerification(String(describing: value))
+                case .failure(let error): self.writeVerification(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func writeVerification(_ result: String) {
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("sign-in-verification.txt")
+        try? result.write(to: file, atomically: true, encoding: .utf8)
+    }
+#endif
+
 }
 
 // MARK: - PrivacyScreen (iPhone)
