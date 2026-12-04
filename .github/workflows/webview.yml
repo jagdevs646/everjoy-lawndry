@@ -52,7 +52,7 @@ jobs:
           name: everjoy-office-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
   ios-simulator:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
