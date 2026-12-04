@@ -230,7 +230,7 @@ img { max-width: 100%; }
 .server-problem { width: 100%; max-width: 440px; }
 /* Edge-to-edge phones: keep bars clear of the status bar and gesture area. */
 .is-app .st-top, .is-app .sf-top, .is-app .ad-top { padding-top: max(10px, env(safe-area-inset-top)); }
-.is-app .public-main, .is-app .forced-wrap, .is-app .boot { padding-top: max(28px, calc(env(safe-area-inset-top) + 12px)); }
+.is-app .forced-wrap, .is-app .boot { padding-top: max(28px, calc(env(safe-area-inset-top) + 12px)); }
 .is-app .ad-side { padding-top: max(20px, env(safe-area-inset-top)); }
 .is-app .sheet { max-height: calc(100vh - env(safe-area-inset-top) - 12px); }
 .unreachable { padding: 20px; }
@@ -382,11 +382,6 @@ label.btn { cursor: pointer; }
   min-height: 44px; max-width: 100%; padding: 5px 10px;
   border: 1px solid var(--line); border-radius: var(--radius-sm);
   background: var(--field-bg, var(--surface)); color: var(--ink);
-}
-.public-main { position: relative; }
-.public-language { width: min(100%, 440px); display: flex; justify-content: flex-end; }
-@media (min-width: 900px) {
-  .public-language { position: absolute; inset-block-start: 18px; inset-inline-end: 24px; width: auto; }
 }
 html[lang]:not([lang="en"]) body { font-family: var(--language-font, system-ui), var(--font), sans-serif; }
 html[lang]:not([lang="en"]) :is(h1, h2, h3) {

@@ -684,7 +684,7 @@
   "If something is wrong (for example you gave 9 clothes), tap": "जर काही चुकले असेल तर (उदाहरणार्थ तुम्ही 9 कपडे दिलेत",
   "If staff correct your order later (a recount), you are asked to confirm the new numbers with a new code.": "जर कर्मचाऱ्यांनी तुमची ऑर्डर नंतर दुरुस्त केली असेल (a recount<unk>) तर तुम्हाला नवीन कोडसह नवीन क्रमांकांची पुष्टी करण्यास सांगितले जाते.",
   "If the count differs, write why. Collect any amount due (cash or UPI).": "जर मोजणी भिन्न असेल तर का लिहा. देय असलेली कोणतीही रक्कम गोळा करा (कॅश किंवा UPI).",
-  "If the laundry office already added you from their list, choose “I already have a claim code” when registering, or just sign in with your ID card no.: we email you a code to set your password.": "जर कपडे धुण्याच्या कार्यालयाने तुम्हाला त्यांच्या यादीतून आधीच जोडले असेल तर निवडा \"नोंदणी करताना माझ्याकडे आधीच दावा कोड आहे... किंवा फक्त तुमच्या आयडी कार्ड क्रमांकासह साइन इन करा... आम्ही तुमचा पासवर्ड सेट करण्यासाठी तुम्हाला एक कोड ईमेल करतो.",
+  "If the laundry office gave you a claim code, select": "लाँड्री कार्यालयाने तुम्हाला क्लेम कोड दिला असल्यास, हा पर्याय निवडा",
   "If the student taps": "जर विद्यार्थी टॅप करत असेल तर",
   "If this is right, read this code to the staff:": "जर हे योग्य असेल तर हा कोड स्टाफला वाचाः",
   "Import": "आयात करा",

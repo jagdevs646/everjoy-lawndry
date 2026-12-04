@@ -2,7 +2,7 @@ import { translate } from './i18n';
 import { LanguagePicker } from './language-picker';
 import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError, Student, Hostel, OtpStart, SignedIn, User } from './api';
-import { go, shrinkPhoto, toast, useFormAction, useLoad, useRoute } from './lib';
+import { go, shrinkPhoto, toast, useFormAction, useLoad, useRoute, useScrollTop } from './lib';
 import { builtInServer, canChangeServer, isApp, probeServer, selectedWorkspace, selectWorkspace, serverAddress, setServer } from './platform';
 import { Brand, Button, ErrorNote, Field, Icon, Sheet } from './ui';
 
@@ -61,6 +61,8 @@ export function OtpStep({ start, onDone, onBack }: { start: OtpStart; onDone: (r
 
 export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
   const [page] = useRoute();
+  useScrollTop(page || '');
+  const accountSetup = page === 'register' || page === 'claim' || page === 'customer';
   const [loginOptions, setLoginOptions] = useState<Info['campuses']>();
   const [loginWorkspace, setLoginWorkspace] = useState('');
   const [campus, setCampus] = useState(selectedWorkspace);
@@ -68,8 +70,11 @@ export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
   const info = useLoad(() => api<Info>('/public/info'), [serverRev,campus]);
   return (
     <div className="public">
-      <aside className="public-art" aria-hidden="true">
+      <header className="public-header">
         <Brand />
+        <LanguagePicker />
+      </header>
+      <aside className={`public-art${accountSetup ? ' public-art-wide-only' : ''}`} aria-hidden="true">
         <div className="demo-tag-mount">
           <div className="demo-tag-hanger">
             <div className="demo-tag">
@@ -86,8 +91,6 @@ export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
         <p className="public-pitch">{translate("Campus & counter services")}</p>
       </aside>
       <main className="public-main">
-        <div className="public-brand-mobile"><Brand /></div>
-        <div className="public-language"><LanguagePicker /></div>
         {isApp && info.error && !info.data && <div className="server-problem"><ErrorNote error={info.error} retry={info.reload} /></div>}
         {(page === 'register' || page === 'claim') && (info.data?.campuses?.length ?? 0) > 1 &&
           <Field label={translate("Which university?")}><select value={campus || info.data?.campuses?.[0]?.id} onChange={e => { selectWorkspace(e.target.value); setCampus(e.target.value); }}>
@@ -137,7 +140,7 @@ function SignIn({ onSignedIn, counterHours, onChooseCampus, loginOptions, loginW
       <p className="lede">{translate("Use your username, student ID or mobile number.")}</p>
       <LoginLocation options={loginOptions} value={loginWorkspace} set={onSelectWorkspace}/>
       <Field label={translate("Mobile, ID card no. or username")}>
-        <input value={loginId} onChange={e => setLoginId(e.target.value)} autoComplete="username" autoCapitalize="characters" spellCheck={false} required autoFocus />
+        <input value={loginId} onChange={e => setLoginId(e.target.value)} autoComplete="username" autoCapitalize="characters" spellCheck={false} required />
       </Field>
       <Field label={translate("Password")}>
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
@@ -145,12 +148,12 @@ function SignIn({ onSignedIn, counterHours, onChooseCampus, loginOptions, loginW
       <button type="button" className="link-btn login-recovery" onClick={() => setForgot(true)}>{translate("Forgot password?")}</button>
       {error && <ErrorNote error={error} />}
       <Button tone="primary" size="lg" block busy={busy} disabled={!loginId || !password}>{translate("Sign in")}</Button>
-      <details className="login-setup">
-        <summary>{translate("Create or claim an account")}</summary>
-        <a href="#/register">{translate("Register with your student ID")}</a>
-        <a href="#/claim">{translate("Use a claim code")}</a>
-        <a href="#/customer">{translate("Create a customer account")}</a>
-      </details>
+      <nav className="login-setup" aria-label={translate("Create or claim an account")}>
+        <h2>{translate("Create or claim an account")}</h2>
+        <a href="#/register"><Icon name="card" size={18} /><span>{translate("Register with your student ID")}</span><Icon name="next" size={16} /></a>
+        <a href="#/claim"><Icon name="tag" size={18} /><span>{translate("Use a claim code")}</span><Icon name="next" size={16} /></a>
+        <a href="#/customer"><Icon name="user" size={18} /><span>{translate("Create a customer account")}</span><Icon name="next" size={16} /></a>
+      </nav>
       <div className="login-links">
         <a href="guide/students.html">{translate("Student guide")}</a>
         {!isApp && <a href="/download.html">{translate("Get the app")}</a>}
@@ -240,7 +243,7 @@ function Claim({ onSignedIn }: { onSignedIn: (user: User) => void }) {
     }
   }
   return <form className="auth-card" onSubmit={save}>
-    <a className="auth-back" href="#/">{translate("Back to sign in")}</a>
+    <a className="auth-back" href="#/"><Icon name="back" size={18} />{translate("Back to sign in")}</a>
     <h1>{ticket ? translate("Set your password") : translate("Have a claim code?")}</h1>
     {ticket ? <div className="field-row">
       <Field label={translate("Password")} hint={translate("At least 6 characters")}><input type="password" minLength={6} required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></Field>
@@ -250,7 +253,7 @@ function Claim({ onSignedIn }: { onSignedIn: (user: User) => void }) {
       <Field label={translate("Claim code")}><input required placeholder="NZVE-6H4H" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value.toUpperCase())} /></Field>
     </>}
     {error && <ErrorNote error={error} />}
-    <Button tone="primary" busy={busy}>{ticket ? translate("Save password") : translate("Register")}</Button>
+    <Button tone="primary" size="lg" block busy={busy}>{ticket ? translate("Save password") : translate("Register")}</Button>
   </form>;
 }
 

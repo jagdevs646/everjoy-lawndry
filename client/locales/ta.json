@@ -686,7 +686,7 @@
   "If something is wrong (for example you gave 9 clothes), tap": "ஏதாவது தவறாக இருந்தால் (எடுத்துக்காட்டாக நீங்கள் 9 ஆடைகளை கொடுத்தீர்கள்",
   "If staff correct your order later (a recount), you are asked to confirm the new numbers with a new code.": "ஊழியர்கள் உங்கள் ஆர்டரை பின்னர் சரிசெய்தால் (a recount′) புதிய குறியீட்டுடன் புதிய எண்களை உறுதிப்படுத்தும்படி கேட்கப்படுகிறீர்கள்.",
   "If the count differs, write why. Collect any amount due (cash or UPI).": "எண்ணிக்கை வேறுபட்டால் ஏன் என்று எழுதுங்கள். செலுத்த வேண்டிய தொகையை சேகரிக்கவும் (பணம் அல்லது UPI).",
-  "If the laundry office already added you from their list, choose “I already have a claim code” when registering, or just sign in with your ID card no.: we email you a code to set your password.": "சலவை அலுவலகம் ஏற்கனவே தங்கள் பட்டியலிலிருந்து உங்களைச் சேர்த்திருந்தால் \"நான் ஏற்கனவே ஒரு உரிமைகோரல் குறியீட்டைப் பெற்றுள்ளேன்\" என்பதைத் தேர்ந்தெடுக்கவும். பதிவு செய்யும் போது. அல்லது உங்கள் அடையாள அட்டை எண். உடன் உள்நுழையுங்கள். உங்கள் கடவுச்சொல்லை அமைக்க நாங்கள் உங்களுக்கு ஒரு குறியீட்டை மின்னஞ்சல் செய்கிறோம்.",
+  "If the laundry office gave you a claim code, select": "சலவை அலுவலகம் உங்களுக்கு உரிமைக் குறியீட்டை வழங்கியிருந்தால், இந்த விருப்பத்தைத் தேர்ந்தெடுக்கவும்",
   "If the student taps": "மாணவர் தட்டும் போது",
   "If this is right, read this code to the staff:": "இது சரியாக இருந்தால் இந்த குறியீட்டை ஊழியர்களுக்கு படியுங்கள்ஃ",
   "Import": "இறக்குமதி",
