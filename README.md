@@ -98,7 +98,9 @@ Complaint photos and the session signing key are stored in the database too, so 
 
 ## Android and iPhone apps
 
-The apps are the same screens as the website, packaged with [Capacitor](https://capacitorjs.com) 8, so anything that works on the website works in the apps. They talk to the same Everjoy server. Students and staff can use either the website or the app.
+Everjoy's existing and new features must work on the desktop website, mobile website, Android app, and iOS app. The [Capacitor](https://capacitorjs.com) 8 apps bundle the same React screens as the website and talk to the same Everjoy server. Layouts can adapt to the device while preserving the same actions and business rules.
+
+Verify changes at desktop and phone browser widths and in the Android and iOS app builds. The website deploys on Render. Installed apps receive the changes through separately built and signed Android and iOS releases.
 
 **Which server the app uses.** It is set in `.env.app` (`VITE_API_BASE`), currently `https://everjoy-lawndry.onrender.com`. With an `https://` address the app is **locked** to that server, so nobody can point a phone at a fake server to collect passwords. For testing against this laptop, set `http://<laptop Wi-Fi IP>:3001`: such test builds show **Laundry server → Change** on the sign-in screen. Rebuild the APK after changing it.
 
