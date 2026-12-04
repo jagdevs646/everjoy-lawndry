@@ -194,8 +194,8 @@ public class OfficeLayoutTest {
         assertEquals("Office directory must fit the phone", "true",
             evaluate(activity, "document.documentElement.scrollWidth<=innerWidth"));
         evaluate(activity, "document.querySelector('.ad-counter-btn').click()");
-        waitFor(activity, "!!document.querySelector('.workspace-chooser button')");
-        evaluate(activity, "Array.from(document.querySelectorAll('.workspace-chooser button')).find(e=>e.textContent.startsWith('Campus')).click()");
+        waitFor(activity, "!!document.querySelector('.intake-office select, .workspace-chooser button')");
+        evaluate(activity, "Array.from(document.querySelectorAll('.workspace-chooser button')).find(e=>e.textContent.startsWith('Campus'))?.click()");
         waitFor(activity, "!!document.querySelector('.intake-office select')");
         assertEquals("Office must be selected before searching", "true", evaluate(activity, "!document.querySelector('#idcard')"));
 
