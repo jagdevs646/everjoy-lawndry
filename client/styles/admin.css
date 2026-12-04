@@ -559,4 +559,6 @@ html[data-theme='admin'] [hidden] { display: none !important; }
 @media (max-width: 480px) {
   .ad-main .stack { grid-template-columns: minmax(0, 1fr); }
   .ad-main .report-block .btn { max-width: 100%; white-space: normal; text-align: left; }
+  .hostel-bars th, .hostel-bars td.num { white-space: normal; overflow-wrap: anywhere; width: auto; }
+  .hostel-bars td:nth-child(2) { width: 20%; }
 }

@@ -395,6 +395,8 @@ html[lang]:not([lang="en"]) :is(h1, h2, h3) {
 }
 html[lang]:not([lang="en"]) .btn { white-space: normal; }
 html[lang]:not([lang="en"]) .pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+html[lang]:not([lang="en"]) .select-all { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+html[lang]:not([lang="en"]) .select-all input { flex: none; }
 html[lang]:not([lang="en"]) :is(.auth-card, .language-picker) { overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   html[lang]:not([lang="en"]) :is(.ad-tabs, .sf-tabs, .st-tabs) :is(a, button) {
