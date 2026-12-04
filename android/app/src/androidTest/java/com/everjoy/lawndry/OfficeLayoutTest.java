@@ -159,21 +159,27 @@ public class OfficeLayoutTest {
                 assertTrue("Garment inputs are too short", garment.getDouble(2) >= 44);
                 evaluate(activity, "document.querySelector('.service-form-sheet [aria-label=Close]').click()");
                 Log.i("EverjoyLayout", "Garment editor width=390 bounds=" + garment);
-            evaluate(activity, "location.hash='/w/CAMPUS/students'");
-            waitFor(activity, "!!document.querySelector('th[data-column=account-created]') && " +
-                "!!document.querySelector('td[data-label=\"Account created date\"]')");
-            String[] expected = {"Name","ID card no.","Mobile phone","Joined date","Room no.","Hostel",
-                "Account created date","Hostel plan","This month","In progress","Status","Actions"};
-            JSONArray headers = new JSONArray(evaluate(activity,
-                "Array.from(document.querySelectorAll('table.ledger th[data-column]:not(.check-col)'), e=>e.textContent.trim())"));
-            assertEquals(expected.length, headers.length());
-            for (int i = 0; i < expected.length; i++) assertEquals(expected[i], headers.getString(i));
-            assertEquals("Student cards must fit the phone", "true",
-                evaluate(activity, "document.documentElement.scrollWidth <= innerWidth"));
-            Log.i("EverjoyLayout", "Student register column separation and status order verified at 390 CSS px");
+            measurePeopleColumns(activity, "students", new String[] {"Name","ID card no.","Mobile phone","Joined date","Room no.","Hostel",
+                "Account created date","Hostel plan","This month","In progress","Status","Actions"});
+            measurePeopleColumns(activity, "staff", new String[] {"Name","Username","Mobile phone","Role","Workspaces",
+                "Account created date","Taken this month","Handed over","Collected","Last active","Status","Actions"});
             measureLaundryOffices(activity);
         }
     }
+    private void measurePeopleColumns(ActivityScenario<MainActivity> activity, String route, String[] expected) throws Exception {
+        evaluate(activity, "location.hash='/w/CAMPUS/" + route + "'");
+        waitFor(activity, "location.hash === '#/w/CAMPUS/" + route + "' && " +
+            "!!document.querySelector('th[data-column=account-created]') && " +
+            "!!document.querySelector('td[data-label=\"Account created date\"]')");
+        JSONArray headers = new JSONArray(evaluate(activity,
+            "Array.from(document.querySelectorAll('table.ledger th[data-column]:not(.check-col)'), e=>e.textContent.trim())"));
+        assertEquals(expected.length, headers.length());
+        for (int i = 0; i < expected.length; i++) assertEquals(expected[i], headers.getString(i));
+        assertEquals(route + " cards must fit the phone", "true",
+            evaluate(activity, "document.documentElement.scrollWidth <= innerWidth"));
+        Log.i("EverjoyLayout", route + " register column separation and status order verified at 390 CSS px");
+    }
+
     private void setInput(ActivityScenario<MainActivity> activity, String selector, String value) throws Exception {
         evaluate(activity, "(() => {const e=document.querySelector(" + JSONObject.quote(selector) +
             "); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e," +
