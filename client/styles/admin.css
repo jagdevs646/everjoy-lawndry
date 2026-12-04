@@ -562,3 +562,21 @@ html[data-theme='admin'] [hidden] { display: none !important; }
   .hostel-bars th, .hostel-bars td.num { white-space: normal; overflow-wrap: anywhere; width: auto; }
   .hostel-bars td:nth-child(2) { width: 20%; }
 }
+
+/* Campus laundry office assignments */
+.laundry-directory { gap: 16px; }
+.laundry-directory :is(h3, p, b) { overflow-wrap: anywhere; }
+.laundry-office-list, .laundry-hostel-tags { list-style: none; margin: 0; padding: 0; }
+.laundry-office-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.laundry-office-list > li { display: grid; align-content: start; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.laundry-hostel-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.laundry-hostel-tags > li { white-space: normal; overflow-wrap: anywhere; }
+.laundry-unassigned { display: flex; gap: 10px; padding: 12px; border-radius: var(--radius-sm); color: var(--warn); background: var(--warn-soft); }
+.laundry-unassigned > svg { flex: none; }
+.laundry-hostel-options { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.laundry-hostel-options legend { padding-inline: 6px; font-weight: 650; }
+.laundry-hostel-options label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
+.laundry-hostel-options label:hover { background: var(--surface-2); }
+.laundry-hostel-options input { flex: none; width: 18px; height: 18px; }
+.laundry-hostel-options span { overflow-wrap: anywhere; }
+.laundry-hostel-options small { display: block; color: var(--muted); }

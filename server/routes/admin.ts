@@ -1,3 +1,4 @@
+import { laundryOffices, saveLaundryOffice } from '../campus-laundries.js';
 import { receiptsForDates } from '../receipts.js';
 import { upiRecipientFromPng } from '../upi.js';
 import { currentWorkspace, outsideWorkspace, workspaceId, scopeFilter, inWorkspace } from '../workspace-context.js';
@@ -134,6 +135,31 @@ router.put('/admin/settings', handle(async (req, res) => {
 }));
 
 /* ----------------------------------------------------------------- hostels */
+
+const laundryOfficeInput = z.object({
+  name: zText(1, 80), location: zText(1, 240),
+  hostelIds: z.array(zId).max(500),
+  moveHostelIds: z.array(zId).max(500).default([]),
+});
+
+router.get('/admin/laundry-offices', handle(async (_req, res) => {
+  if (currentWorkspace().kind !== 'CAMPUS') throw new HttpError(403, 'Choose a campus.');
+  const [rows, hostels] = await Promise.all([
+    laundryOffices(),
+    db.all('SELECT id, name, active, laundry_office_id FROM hostels ORDER BY active DESC, name'),
+  ]);
+  res.json({ rows, hostels });
+}));
+
+router.post('/admin/laundry-offices', handle(async (req, res) => {
+  const b = parse(laundryOfficeInput, req.body);
+  if (!b.hostelIds.length) throw new HttpError(400, 'Select at least one hostel.');
+  res.status(201).json(await saveLaundryOffice(actor(req).id, b));
+}));
+
+router.put('/admin/laundry-offices/:id', handle(async (req, res) => {
+  res.json(await saveLaundryOffice(actor(req).id, parse(laundryOfficeInput, req.body), parse(zId, req.params.id)));
+}));
 
 router.get('/admin/hostels', handle(async (_req, res) => {
   res.json({ rows: await db.all(`SELECT h.id, h.name, h.active, (SELECT COUNT(*) FROM students s WHERE s.hostel_id = h.id AND s.status = 'ACTIVE') AS students FROM hostels h ORDER BY h.active DESC, h.name`) });

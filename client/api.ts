@@ -1,14 +1,17 @@
+import { translate } from './i18n';
 import { apiUrl, authHeaders, bumpSession, clearExportsFolder, EXPORTS_DIR, getToken, isApp, serverAddress, sessionGeneration, setDeviceToken, setToken } from './platform';
 
 export type Role = 'ADMIN' | 'STAFF' | 'STUDENT';
 export type User = { id: number; role: Role; account_type?: 'MEMBER' | 'CUSTOMER'; name: string; login_id: string; must_change_password: boolean; complete_profile?: boolean; student_status?: string };
 export type OrderStatus = 'RECEIVED' | 'WASHING' | 'READY' | 'DELIVERED' | 'CANCELLED';
+export type LaundryOffice = { id: number; name: string; location: string };
 export type Order = {
   id: number; order_no: string; student_id?: number; student_name?: string; id_card_no?: string; hostel_name: string; room_no: string; mobile?: string;
   weight_kg: number; clothes_count: number; service: 'REGULAR' | 'EXPRESS'; note?: string | null; status: OrderStatus;
   within_kg: number; extra_kg: number; amount: number; payment_status: 'NONE' | 'DUE' | 'PAID' | 'WAIVED'; paid_method?: string | null; paid_ref?: string | null; paid_at?: string | null;
   received_at: string; expected_at: string; ready_at?: string | null; delivered_at?: string | null; returned_count?: number | null; cancel_reason?: string | null;
   cooldown_override_until?: string | null;
+  laundry_office_id?: number | null; laundry_office_name?: string | null; laundry_office_location?: string | null;
   received_by_name?: string; delivered_by_name?: string | null; late?: number; qr_key?: string | null;
   events?: { type: string; note: string | null; at: string; by_name: string | null; by_role: Role | null }[];
   via?: 'QR' | 'NUMBER' | 'CARD';
@@ -91,7 +94,12 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, data.error || `Request failed (${res.status}).`, data.details ?? undefined);
+    let message = data.error || `Request failed (${res.status}).`;
+    if (data.details?.code === 'WRONG_LAUNDRY_OFFICE' && data.details.laundry_office) {
+      const office = data.details.laundry_office as LaundryOffice;
+      message = translate("This student should drop off at {office} ({location}).", { office: office.name, location: office.location });
+    }
+    throw new ApiError(res.status, message, data.details ?? undefined);
   }
   if (res.status === 204) return undefined as T;
   if (init.as === 'blob') return res.blob() as Promise<T>;

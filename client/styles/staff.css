@@ -260,3 +260,10 @@ html[data-theme='staff'] h1 { font-stretch: 85%; font-weight: 800; letter-spacin
 
 .order-balance { display: flex; justify-content: space-between; gap: 12px; padding: 12px; background: var(--warn-soft); border-radius: var(--radius-sm); color: var(--warn); }
 .order-remedies summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 650; }
+
+.intake-office { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.intake-office > svg { flex: none; color: var(--accent-text, var(--accent)); }
+.intake-office > div, .intake-office .field { min-width: 0; overflow-wrap: anywhere; }
+.intake-office .field { flex: 1; max-width: 440px; }
+.intake-office :is(small, strong) { display: block; }
+.intake-office :is(small, p) { color: var(--muted); }
