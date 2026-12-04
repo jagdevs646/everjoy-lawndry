@@ -445,6 +445,12 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .ledger-wrap.grid.nowrap .ledger td.detail { min-width: 0; }
 .ledger-wrap.grid.nowrap .ledger td.row-actions { white-space: nowrap; }
 
+.staff-directory tbody tr { cursor: pointer; }
+.staff-directory tbody tr:hover td, .staff-directory tbody tr:focus-within td { background: #FBF6F7; }
+.staff-detail .facts dd { overflow-wrap: anywhere; }
+.staff-detail-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 8px; }
+.staff-detail-actions .btn { white-space: normal; }
+
 @media (max-width: 760px) {
   .ledger-wrap.grid { max-height: none; overflow: visible; }
   .ad-main .ledger-wrap.grid .ledger { width: auto !important; table-layout: auto !important; }

@@ -707,13 +707,22 @@ function Staff({ me, readOnly, places }: { me: User; readOnly:boolean; places:Pl
   const access = useLoad(()=>api<{rows:{user_id:number;workspace_id:number}[]}>('/admin/staff/access'),[]);
   const [editingAccess,setEditingAccess] = useState<StaffRow|null>(null);
   const assigned=(id:number)=>access.data?.rows.filter(a=>a.user_id===id).map(a=>a.workspace_id) || [];
+  const workspacesFor = (s: StaffRow) => {
+    if (s.role === 'ADMIN') return translate("All workspaces");
+    if (!access.data) return '–';
+    const ids = assigned(s.id);
+    return places.filter(w => ids.includes(w.id)).map(w => w.name).join(', ') || translate("No access yet");
+  };
   const grid = useGrid('staff', [], {}, STAFF_COLUMN_KEYS);
   const staffRows = list.data?.rows.slice(grid.offset, grid.offset + grid.size) ?? [];
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [work, setWork] = useState<StaffRow | null>(null);
-  const [temp, setTemp] = useState<{ name: string; pass: string } | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [temp, setTemp] = useState<{ id: number; pass: string } | null>(null);
+  const selected = list.data?.rows.find(s => s.id === selectedId);
   const { busy, run } = useAction();
+  const closeStaff = () => { setSelectedId(null); setTemp(null); };
   const toggle = async (s: StaffRow) => {
     if (s.active && !window.confirm(translate("Switch off {value1}? They will be signed out and cannot sign in again until switched back on. Their past records stay.", { value1: s.name }))) return;
     if (await run(() => api(`/admin/staff/${s.id}`, { method: 'PATCH', body: { active: !s.active } }), s.active ? translate("{value1} switched off", { value1: s.name }) : translate("{value1} switched on", { value1: s.name })) !== undefined) void list.reload();
@@ -721,39 +730,33 @@ function Staff({ me, readOnly, places }: { me: User; readOnly:boolean; places:Pl
   const reset = async (s: StaffRow) => {
     if (!window.confirm(translate("Reset {value1}'s password?", { value1: s.name }))) return;
     const r = await run(() => api<{ tempPassword: string }>(`/admin/staff/${s.id}/reset-password`, { method: 'POST' }));
-    if (r) setTemp({ name: s.name, pass: r.tempPassword });
+    if (r) setTemp({ id: s.id, pass: r.tempPassword });
   };
   return (
     <div className="stack">
       <div className="row-between"><p className="muted">{translate("People who can sign in to the counter or this office. Switch someone off when they leave; their history stays.")}</p>{!readOnly && <div className="btn-pair"><Button icon="download" onClick={() => setImporting(true)}>{translate("Add from Excel")}</Button><Button tone="primary" icon="plus" onClick={() => setAdding(true)}>{translate("Add staff")}</Button></div>}</div>
-      {temp && <div className="temp-pass" role="status"><span>{translate("Temporary password for")}{" "}{temp.name}</span><b>{temp.pass}</b><small>{translate("They will choose a new one after signing in.")}</small></div>}
       {!list.data ? <Loading /> : (
         <GridFrame grid={grid} total={list.data.rows.length} shown={staffRows.length}>
-          <table className="ledger fit">
+          <table className="ledger fit staff-directory">
             <thead><tr>
               {STAFF_COLUMNS.map(column => <th key={column.key} scope="col" data-column={column.key} className={column.numeric ? 'num' : undefined}>{translate(column.label)}</th>)}
             </tr></thead>
             <tbody>
               {staffRows.map(s => (
-                <tr key={s.id} className={s.active ? '' : 'off'}>
+                <tr key={s.id} className={s.active ? '' : 'off'} onClick={() => setSelectedId(s.id)}>
                   <td><b>{s.name}</b>{s.id === me.id && <small>{translate("You")}</small>}</td>
                   <td className="ord">{s.login_id}</td>
                   <td>{s.mobile || <span className="muted">–</span>}</td>
                   <td>{s.role === 'ADMIN' ? translate("Admin") : translate("Counter staff")}</td>
-                  <td>{s.role === 'ADMIN' ? translate("All workspaces") : access.data
-                    ? places.filter(w => assigned(s.id).includes(w.id)).map(w => w.name).join(', ') || translate("No access yet")
-                    : <span className="muted">–</span>}</td>
+                  <td>{workspacesFor(s)}</td>
                   <td>{when(s.created_at, 'date')}</td>
                   <td className="num">{s.month_received}</td>
                   <td className="num">{s.month_delivered}</td>
                   <td className="num">{rupees(s.month_collected)}</td>
                   <td>{s.last_active ? ago(s.last_active) : <span className="muted">{translate("Never")}</span>}</td>
-                  <td><span className={`pill ${s.active ? 'acc-active' : 'acc-suspended'}`}>{s.active ? translate("Active") : translate("Switched off")}</span></td>
+                  <td><StaffStatus person={s} /></td>
                   <td className="row-actions">
-                    <Button size="sm" icon="chart" onClick={() => setWork(s)}>{translate("Work")}</Button>
-                    {s.role==='STAFF' && access.data && <Button size="sm" onClick={()=>setEditingAccess(s)}>{translate("Edit access")}</Button>}
-                    {!readOnly && <Button size="sm" busy={busy} onClick={() => reset(s)}>{translate("Reset password")}</Button>}
-                    {!readOnly && s.id !== me.id && <Button size="sm" tone={s.active ? 'danger' : 'quiet'} onClick={() => toggle(s)}>{s.active ? translate("Switch off") : translate("Switch on")}</Button>}
+                    <Button size="sm" icon="next" aria-label={translate("Open {value1}", { value1: s.name })} onClick={event => { event.stopPropagation(); setSelectedId(s.id); }}>{translate("Open")}</Button>
                   </td>
                 </tr>
               ))}
@@ -761,12 +764,38 @@ function Staff({ me, readOnly, places }: { me: User; readOnly:boolean; places:Pl
           </table>
         </GridFrame>
       )}
+      {selected && !editingAccess && !work && <Sheet title={selected.name} onClose={closeStaff} size="sm">
+        <div className="stack staff-detail">
+          <dl className="facts">
+            <div><dt>{translate("Username")}</dt><dd>{selected.login_id}</dd></div>
+            <div><dt>{translate("Mobile phone")}</dt><dd>{selected.mobile || '–'}</dd></div>
+            <div><dt>{translate("Role")}</dt><dd>{selected.role === 'ADMIN' ? translate("Admin") : translate("Counter staff")}</dd></div>
+            <div><dt>{translate("Workspaces")}</dt><dd>{workspacesFor(selected)}</dd></div>
+            <div><dt>{translate("Account created date")}</dt><dd>{when(selected.created_at, 'date')}</dd></div>
+            <div><dt>{translate("Status")}</dt><dd><StaffStatus person={selected} /></dd></div>
+          </dl>
+          {temp?.id === selected.id && <div className="temp-pass" role="status">
+            <span>{translate("Temporary password for")}{" "}{selected.name}</span>
+            <b>{temp.pass}</b><small>{translate("They will choose a new one after signing in.")}</small>
+          </div>}
+          <div className="staff-detail-actions">
+            <Button icon="chart" onClick={() => setWork(selected)}>{translate("Work")}</Button>
+            {selected.role === 'STAFF' && access.data && <Button icon="edit" onClick={() => setEditingAccess(selected)}>{translate("Edit access")}</Button>}
+            {!readOnly && <Button icon="lock" busy={busy} onClick={() => reset(selected)}>{translate("Reset password")}</Button>}
+            {!readOnly && selected.id !== me.id && <Button busy={busy} tone={selected.active ? 'danger' : 'quiet'} onClick={() => toggle(selected)}>{selected.active ? translate("Switch off") : translate("Switch on")}</Button>}
+          </div>
+        </div>
+      </Sheet>}
       {editingAccess && <AccessForm person={editingAccess} places={places} initial={assigned(editingAccess.id)} close={()=>setEditingAccess(null)} done={()=>{setEditingAccess(null);void access.reload();void list.reload();}}/>}
       {adding && <AddStaff places={places} close={() => setAdding(false)} onDone={() => { setAdding(false); void list.reload(); void access.reload(); }} />}
       {importing && <ImportSheet type="staff" close={() => setImporting(false)} onDone={() => void list.reload()} />}
       {work && <StaffWork id={work.id} name={work.name} close={() => setWork(null)} />}
     </div>
   );
+}
+
+function StaffStatus({ person }: { person: StaffRow }) {
+  return <span className={`pill ${person.active ? 'acc-active' : 'acc-suspended'}`}>{person.active ? translate("Active") : translate("Switched off")}</span>;
 }
 
 function WorkspaceChecks({places, ids, set}: {places:Place[]; ids:number[]; set:(ids:number[])=>void}) {
