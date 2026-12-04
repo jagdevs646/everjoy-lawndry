@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import { useState } from 'react';
 import { api } from './api';
 import { useFormAction, when } from './lib';
@@ -14,9 +15,9 @@ export function CustomerClaimButton({id}: {id:number}) {
   }
   return <div className="stack">
     {claim ? <div className="temp-pass" role="status">
-      <span>Customer account claim code</span><b>{claim.code}</b>
-      <small>Give this code to the customer at the counter. It expires {when(claim.expires_at)}.</small>
-    </div> : <Button icon="lock" busy={busy} onClick={issue}>Issue customer claim code</Button>}
+      <span>{translate("Customer account claim code")}</span><b>{claim.code}</b>
+      <small>{translate("Give this code to the customer at the counter. It expires")}{" "}{when(claim.expires_at)}.</small>
+    </div> : <Button icon="lock" busy={busy} onClick={issue}>{translate("Issue customer claim code")}</Button>}
     {error && <ErrorNote error={error}/>}
   </div>;
 }

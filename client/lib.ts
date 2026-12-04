@@ -1,36 +1,37 @@
+import { translate, uiLocale } from './i18n';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 /* ------------------------------------------------------------- formatting */
 
-export const kg = (v: number | null | undefined) => `${Number(v ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 1 })} kg`;
-export const rupees = (v: number | null | undefined) => `₹${Number(v ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+export const kg = (v: number | null | undefined) => `${Number(v ?? 0).toLocaleString(uiLocale(), { maximumFractionDigits: 1 })} ${translate('kg')}`;
+export const rupees = (v: number | null | undefined) => `₹${Number(v ?? 0).toLocaleString(uiLocale(), { maximumFractionDigits: 2 })}`;
 
 export function when(v: string | null | undefined, style: 'full' | 'date' | 'time' | 'short' = 'full') {
   if (!v) return '—';
   const d = new Date(v);
-  if (style === 'time') return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-  if (style === 'date') return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (style === 'time') return d.toLocaleTimeString(uiLocale(), { hour: 'numeric', minute: '2-digit' });
+  if (style === 'date') return d.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
   if (style === 'short') {
     const today = new Date();
     const yest = new Date(Date.now() - 86400_000);
-    const t = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-    if (d.toDateString() === today.toDateString()) return `Today, ${t}`;
-    if (d.toDateString() === yest.toDateString()) return `Yesterday, ${t}`;
+    const t = d.toLocaleTimeString(uiLocale(), { hour: 'numeric', minute: '2-digit' });
+    if (d.toDateString() === today.toDateString()) return translate('Today, {time}', { time: t });
+    if (d.toDateString() === yest.toDateString()) return translate('Yesterday, {time}', { time: t });
     const tomorrow = new Date(Date.now() + 86400_000);
-    if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow, ${t}`;
-    return `${d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${t}`;
+    if (d.toDateString() === tomorrow.toDateString()) return translate('Tomorrow, {time}', { time: t });
+    return `${d.toLocaleDateString(uiLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${t}`;
   }
-  return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleString(uiLocale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
 export function ago(v: string) {
   const m = Math.round((Date.now() - Date.parse(v)) / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
+  if (m < 1) return translate('just now');
+  if (m < 60) return translate('{count} min ago', { count: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
+  if (h < 24) return translate('{count} h ago', { count: h });
   const d = Math.round(h / 24);
-  return d === 1 ? 'yesterday' : `${d} days ago`;
+  return d === 1 ? translate('yesterday') : translate('{count} days ago', { count: d });
 }
 
 export const todayKey = () => {
@@ -45,7 +46,7 @@ export const shiftDay = (key: string, days: number) => {
 
 export const firstName = (name: string) => name.split(' ')[0];
 export const initials = (name: string) => name.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
-export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(uiLocale())} ${translate(n === 1 ? one : many)}`;
 
 /** crypto.randomUUID needs HTTPS; fall back so the counter works on a LAN IP during setup too. */
 export const requestId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
@@ -169,9 +170,8 @@ export function useFormAction() {
 
 /* -------------------------------------------------------------- semesters */
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2027-06-30" → "Jun 2027" */
-export const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+export const monthYear = (d: string) => new Date(`${d.slice(0, 7)}-01T12:00:00`).toLocaleDateString(uiLocale(), { month: 'short', year: 'numeric' });
 
 /** Semesters run January–June and July–December. The current one and the next two, for quick picking. */
 export function semesterOptions(today = todayKey()) {
@@ -188,8 +188,8 @@ export function semesterOptions(today = todayKey()) {
 /** "Jan 2027 – Jun 2027", "till Jun 2027", or '' */
 export function planPeriod(from?: string | null, until?: string | null) {
   if (from && until) return `${monthYear(from)} – ${monthYear(until)}`;
-  if (until) return `till ${monthYear(until)}`;
-  if (from) return `from ${monthYear(from)}`;
+  if (until) return translate('till {date}', { date: monthYear(until) });
+  if (from) return translate('from {date}', { date: monthYear(from) });
   return '';
 }
 

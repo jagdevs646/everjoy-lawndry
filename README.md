@@ -15,6 +15,14 @@ See **[FEATURES.md](FEATURES.md)** for everything each role can do.
 
 Share this page with students and staff: **https://everjoy-lawndry.onrender.com/download** (step-by-step install help for both phones). The sign-in screen on the website links to it too.
 
+
+## Interface languages
+
+English and Hindi are available on the web and in the shared Android and iOS screens.
+Choose a language at sign-in, from the Office or Counter account menu, or from a student or customer profile. The selection is saved on that device.
+
+To add another language, add its message catalog under `client/locales` and register its language code, native name, formatting locale, and text direction in `client/i18n.ts`. Retain named placeholders, such as `{card}`, in each translation. A missing translation uses the English source.
+
 ## Try it on your computer
 
 Needs Node.js 24.

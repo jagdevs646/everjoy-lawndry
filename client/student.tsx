@@ -1,3 +1,5 @@
+import { translate } from './i18n';
+import { LanguagePicker } from './language-picker';
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Announcement, api, Complaint, Hostel, Notice, OtpStart, Order, Pending, Plan, Service, Student, Usage, User } from './api';
 import { ackLabel, isConfirmed, SignatureImage, useRotatingCode } from './signoff';
@@ -71,7 +73,7 @@ export function StudentApp({ user, onSignOut, onUser }: { user: User; onSignOut:
     const now = reqs.map(keyOf);
     const gone = seenKeys.current.filter(k => !now.includes(k));
     seenKeys.current = now;
-    if (gone.length) { toast('Confirmed at the counter'); void home.reload(); }
+    if (gone.length) { toast(translate("Confirmed at the counter")); void home.reload(); }
   }, [pending]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [dismissed, setDismissed] = useState<string[]>([]);
   const openReq = reqs.find(r => !dismissed.includes(keyOf(r)));
@@ -87,22 +89,22 @@ export function StudentApp({ user, onSignOut, onUser }: { user: User; onSignOut:
   return (
     <div className="st-shell">
       <header className="st-top">
-        <Brand sub={user.account_type === 'CUSTOMER' ? (data && isCustomerHome(data) && data.workspace_name || 'Customers') : undefined} />
-        <IconButton icon="bell" label="Notifications" badge={data?.unread} onClick={() => go(base ? `${base}/inbox` : 'inbox')} />
+        <Brand sub={user.account_type === 'CUSTOMER' ? (data && isCustomerHome(data) && data.workspace_name || translate("Customers")) : undefined} />
+        <IconButton icon="bell" label={translate("Notifications")} badge={data?.unread} onClick={() => go(base ? `${base}/inbox` : 'inbox')} />
       </header>
-      {offline && <div className="offline-bar">{isApp ? `Can’t reach ${serverAddress().replace(/^https?:\/\//, '')}.` : 'You are offline.'} Showing your saved slips.</div>}
+      {offline && <div className="offline-bar">{isApp ? translate("Can’t reach {value1}.", { value1: serverAddress().replace(/^https?:\/\//, '') }) : translate("You are offline.")}{" "}{translate("Showing your saved slips.")}</div>}
       <main className="st-main">
-        {!data ? (home.error ? <div className="stack"><ErrorNote error={home.error} retry={home.reload} /><Button tone="plain" icon="logout" onClick={signOut}>Sign out</Button></div> : <Loading />) :
+        {!data ? (home.error ? <div className="stack"><ErrorNote error={home.error} retry={home.reload} /><Button tone="plain" icon="logout" onClick={signOut}>{translate("Sign out")}</Button></div> : <Loading />) :
           tab === 'orders' ? <MyOrders /> :
           tab === 'help' ? <Help home={data} /> :
           tab === 'me' ? <Profile home={data} onSaved={home.reload} onSignOut={signOut} user={user} onUser={onUser} /> :
           <HomePage home={data} pending={pending ?? data.pending} onOpenCodes={() => setDismissed([])} />}
       </main>
-      <nav className="st-tabs" aria-label="Main">
-        <Tab to="" icon="home" label="Home" on={tab === 'home'} />
-        <Tab to="orders" icon="list" label="My orders" on={tab === 'orders'} />
-        <Tab to="help" icon="help" label="Help" on={tab === 'help'} badge={data?.open_complaints} />
-        <Tab to="me" icon="user" label="Profile" on={tab === 'me'} />
+      <nav className="st-tabs" aria-label={translate("Main")}>
+        <Tab to="" icon="home" label={translate("Home")} on={tab === 'home'} />
+        <Tab to="orders" icon="list" label={translate("My orders")} on={tab === 'orders'} />
+        <Tab to="help" icon="help" label={translate("Help")} on={tab === 'help'} badge={data?.open_complaints} />
+        <Tab to="me" icon="user" label={translate("Profile")} on={tab === 'me'} />
         {/* Computer only: who is signed in, under the menu */}
         {data && (
           <a href="#/me" className="st-side-user">
@@ -123,7 +125,7 @@ function Tab({ to, icon, label, on, badge }: { to: string; icon: IconName; label
   return (
     <a href={`#/${to}`} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}>
       <span className="tab-icon"><Icon name={icon} size={22} />{!!badge && <i className="dot-badge">{badge}</i>}</span>
-      {label}
+      {translate(label)}
     </a>
   );
 }
@@ -139,35 +141,34 @@ function HomePage({ home, pending, onOpenCodes }: { home: Home; pending?: Pendin
     <div className="st-home">
       <div className="home-main">
       <section className="hello">
-        <button className="hello-photo" onClick={() => go('me')} aria-label="Profile"><Avatar name={p.name} photo={p.photo} size={56} /></button>
+        <button className="hello-photo" onClick={() => go('me')} aria-label={translate("Profile")}><Avatar name={p.name} photo={p.photo} size={56} /></button>
         <div>
-          <h1>Hi {firstName(p.name)}</h1>
-          {customer ? <p>{home.profile.mobile}</p> : <p>{home.profile.hostel_name}, room {home.profile.room_no}</p>}
-          {!customer && p.status === 'ACTIVE' && <p className={`plan-chip${planOf(home).hosteler ? '' : ' ended'}`}>{planOf(home).label}</p>}
+          <h1>{translate("Hi")}{" "}{firstName(p.name)}</h1>
+          {customer ? <p>{home.profile.mobile}</p> : <p>{home.profile.hostel_name}{translate(", room")}{" "}{home.profile.room_no}</p>}
+          {!customer && p.status === 'ACTIVE' && <p className={`plan-chip${planOf(home).hosteler ? '' : ' ended'}`}>{translate(planOf(home).label)}</p>}
         </div>
       </section>
-      {!customer && home.profile.pending_hostel_id && <p className="ready-banner pending"><Icon name="clock" size={18} />Moving to {home.profile.pending_hostel_name}, room {home.profile.pending_room_no}: waiting for the counter to check.</p>}
+      {!customer && home.profile.pending_hostel_id && <p className="ready-banner pending"><Icon name="clock" size={18} />{translate("Moving to")}{" "}{home.profile.pending_hostel_name}{translate(", room")}{" "}{home.profile.pending_room_no}{translate(": waiting for the counter to check.")}</p>}
 
       {!customer && p.status !== 'ACTIVE' ? <AccountState p={home.profile} /> : (
         <>
           {pending?.requests?.map(r => (
             <button key={`${r.order_id}:${r.kind}`} type="button" className="handover-waiting" onClick={onOpenCodes}>
               <Icon name="lock" size={22} />
-              <span><b>The counter is waiting for your code</b><small>{r.kind === 'DROPOFF' ? 'Confirm your drop-off' : 'Confirm you received'} {r.tag_no ?? r.order_no}</small></span>
+              <span><b>{translate("The counter is waiting for your code")}</b><small>{r.kind === 'DROPOFF' ? translate("Confirm your drop-off") : translate("Confirm you received")} {r.tag_no ?? r.order_no}</small></span>
               <Icon name="next" size={18} />
             </button>
           ))}
-          {ready.length > 0 && <p className="ready-banner"><Icon name="check" size={18} />{ready.length === 1 ? `${ready[0].order_no} is ready. Collect it with your slip.` : `${ready.length} orders are ready to collect.`}</p>}
-          <section aria-label="Laundry at the counter" className="tag-stack">
+          {ready.length > 0 && <p className="ready-banner"><Icon name="check" size={18} />{ready.length === 1 ? translate("{value1} is ready. Collect it with your slip.", { value1: ready[0].order_no }) : translate("{value1} orders are ready to collect.", { value1: ready.length })}</p>}
+          <section aria-label={translate("Laundry at the counter")} className="tag-stack">
             {open.length ? open.map(o => <OrderTag key={o.id} o={o} />) : (
-              <Empty icon="shirt" title="Nothing at the counter">
-                {customer ? 'Give the counter your mobile number when you drop off your laundry.' : planOf(home).hosteler ? `Drop off up to ${home.info.max_kg_per_order} kg free at the laundry counter.` : 'Drop off at the laundry counter. Normal prices apply.'} Your digital slip appears here straight away.
-              </Empty>
+              <Empty icon="shirt" title={translate("Nothing at the counter")}>
+                {customer ? translate("Give the counter your mobile number when you drop off your laundry.") : planOf(home).hosteler ? translate("Drop off up to {value1} kg free at the laundry counter.", { value1: home.info.max_kg_per_order }) : translate("Drop off at the laundry counter. Normal prices apply.")}{" "}{translate("Your digital slip appears here straight away.")}</Empty>
             )}
           </section>
           {!customer && <button className="id-qr-btn" onClick={() => go('myqr')}>
             <Icon name="qr" size={22} />
-            <span><b>Show my ID at the counter</b><small>Staff scan this to find you instantly</small></span>
+            <span><b>{translate("Show my ID at the counter")}</b><small>{translate("Staff scan this to find you instantly")}</small></span>
             <Icon name="next" size={18} />
           </button>}
         </>
@@ -175,18 +176,18 @@ function HomePage({ home, pending, onOpenCodes }: { home: Home; pending?: Pendin
       </div>
 
       <div className="home-side">
-      {info.dropoff_from && <p className="timings-line"><Icon name="clock" size={16} />Give laundry {t12(info.dropoff_from)}–{t12(info.dropoff_to!)} · Collect {t12(info.pickup_from!)}–{t12(info.pickup_to!)}</p>}
+      {info.dropoff_from && <p className="timings-line"><Icon name="clock" size={16} />{translate("Give laundry")}{" "}{t12(info.dropoff_from)}–{t12(info.dropoff_to!)}{" "}{translate("· Collect")}{" "}{t12(info.pickup_from!)}–{t12(info.pickup_to!)}</p>}
       {home.due > 0 && <PayDue amount={home.due} info={info} orders={open.filter(o => o.payment_status === 'DUE')} />}
 
       {customer ? <CustomerPrices home={home} /> : p.status === 'ACTIVE' && planOf(home).hosteler && <MonthUsage usage={home.usage} info={home.info} />}
 
       {home.announcements.length > 0 && (
-        <section className="notices" aria-label="Notices from the laundry">
-          <h2>From the laundry</h2>
+        <section className="notices" aria-label={translate("Notices from the laundry")}>
+          <h2>{translate("From the laundry")}</h2>
           {home.announcements.map(a => (
             <article key={a.id} className="notice">
               <Icon name="megaphone" size={18} />
-              <div><b>{a.title}</b><p>{a.body}</p><small>{ago(a.created_at)}{a.hostel_name ? `, for ${a.hostel_name}` : ''}</small></div>
+              <div><b>{a.title}</b><p>{a.body}</p><small>{ago(a.created_at)}{a.hostel_name ? translate(", for {value1}", { value1: a.hostel_name }) : ''}</small></div>
             </article>
           ))}
         </section>
@@ -200,25 +201,25 @@ function AccountState({ p }: { p: Student }) {
   if (p.status === 'PENDING') return (
     <section className="state-card pending">
       <Icon name="card" size={26} />
-      <h2>One step left: show your ID card</h2>
-      <p>{p.photo ? '' : 'Add a clear photo of your face first. '}Take your university ID card to the laundry counter. Staff will check your details on the university portal and approve you. It takes a minute.</p>
-      {!p.photo && <Button icon="camera" onClick={() => go('me')}>Add my photo</Button>}
-      <Button tone="primary" icon="qr" onClick={() => go('myqr')}>Show my ID QR</Button>
+      <h2>{translate("One step left: show your ID card")}</h2>
+      <p>{p.photo ? '' : translate("Add a clear photo of your face first. ")}{translate("Take your university ID card to the laundry counter. Staff will check your details on the university portal and approve you. It takes a minute.")}</p>
+      {!p.photo && <Button icon="camera" onClick={() => go('me')}>{translate("Add my photo")}</Button>}
+      <Button tone="primary" icon="qr" onClick={() => go('myqr')}>{translate("Show my ID QR")}</Button>
     </section>
   );
   if (p.status === 'REJECTED') return (
     <section className="state-card rejected">
       <Icon name="alert" size={26} />
-      <h2>Your details need a fix</h2>
-      <p>Staff said: “{p.review_note}”. Correct your details and send them again.</p>
-      <Button tone="primary" icon="edit" onClick={() => go('me')}>Fix my details</Button>
+      <h2>{translate("Your details need a fix")}</h2>
+      <p>{translate("Staff said: “")}{p.review_note}{translate("”. Correct your details and send them again.")}</p>
+      <Button tone="primary" icon="edit" onClick={() => go('me')}>{translate("Fix my details")}</Button>
     </section>
   );
   return (
     <section className="state-card rejected">
       <Icon name="lock" size={26} />
-      <h2>Your laundry account is on hold</h2>
-      <p>{p.review_note ? `Reason: ${p.review_note}. ` : ''}Please speak to the laundry office.</p>
+      <h2>{translate("Your laundry account is on hold")}</h2>
+      <p>{p.review_note ? translate("Reason: {value1}. ", { value1: p.review_note }) : ''}{translate("Please speak to the laundry office.")}</p>
     </section>
   );
 }
@@ -229,15 +230,15 @@ function OrderTag({ o }: { o: Order }) {
     <button className={`order-tag s-${o.status.toLowerCase()}`} onClick={() => go(`slip/${o.id}`)}>
       <span className="order-tag-hole" aria-hidden="true" />
       <span className="order-tag-top">
-        <span className="order-tag-no">{o.tag_no ? <>{o.basket_cards ? 'Cards' : 'Card'} {o.basket_cards || o.tag_no}</> : o.order_no}</span>
+        <span className="order-tag-no">{o.tag_no ? <>{o.basket_cards ? translate("Cards") : translate("Card")} {o.basket_cards || o.tag_no}</> : o.order_no}</span>
         <StatusPill status={o.status} awaiting={isAwaiting(o)} />
       </span>
-      <span className="order-tag-meta">{o.service_name ? `${o.service_name}: ` : ''}{plural(o.clothes_count, 'piece')}{Number(o.weight_kg) > 0 ? `, ${kg(o.weight_kg)}` : ''}{o.service === 'EXPRESS' ? ', express' : ''}</span>
+      <span className="order-tag-meta">{o.service_name ? `${o.service_name}: ` : ''}{plural(o.clothes_count, 'piece')}{Number(o.weight_kg) > 0 ? `, ${kg(o.weight_kg)}` : ''}{o.service === 'EXPRESS' ? translate(", express") : ''}</span>
       <Progress status={o.status} />
       <span className="order-tag-foot">
         <span>{timeLine}</span>
         <PayPill o={o} />
-        <span className="order-tag-open">Open slip <Icon name="next" size={16} /></span>
+        <span className="order-tag-open">{translate("Open slip")}{" "}<Icon name="next" size={16} /></span>
       </span>
     </button>
   );
@@ -250,14 +251,14 @@ function PayDue({ amount, info, orders }: { amount: number; info: Home['info']; 
   return (
     <section className="pay-card">
       <div>
-        <b>{rupees(amount)} to pay</b>
+        <b>{rupees(amount)}{" "}{translate("to pay")}</b>
         <p>{orders.map(o => `${o.order_no}: ${rupees(o.amount)}${o.charge_note ? ` (${o.charge_note})` : o.service_name ? ` (${o.service_name})` : ''}`).join('. ')}.
-          {info.pay_before_pickup ? ' Pay before you collect.' : ''}</p>
+          {info.pay_before_pickup ? translate(" Pay before you collect.") : ''}</p>
       </div>
       {canUpi && (qr
         ? <UpiQr amount={amount} note={note} size={200} showButton />
-        : <Button tone="primary" icon="qr" onClick={() => setQr(true)}>Pay by UPI</Button>)}
-      <small>{canUpi ? 'After paying, show the payment screen at the counter. Staff mark it paid. ' : ''}Cash is also fine at the counter.</small>
+        : <Button tone="primary" icon="qr" onClick={() => setQr(true)}>{translate("Pay by UPI")}</Button>)}
+      <small>{canUpi ? translate("After paying, show the payment screen at the counter. Staff mark it paid. ") : ''}{translate("Cash is also fine at the counter.")}</small>
     </section>
   );
 }
@@ -265,15 +266,15 @@ function PayDue({ amount, info, orders }: { amount: number; info: Home['info']; 
 function MonthUsage({ usage, info }: { usage: Usage; info: StudentHome['info'] }) {
   const pct = usage.kg_limit ? Math.min(100, (usage.kg / usage.kg_limit) * 100) : 0;
   return (
-    <section className="usage" aria-label="This month">
-      <h2>This month</h2>
-      <p className="usage-line"><b>{plural(usage.orders, 'order')}</b>, {kg(usage.kg)} washed{usage.order_limit ? ` (limit ${usage.order_limit} orders)` : ''}</p>
+    <section className="usage" aria-label={translate("This month")}>
+      <h2>{translate("This month")}</h2>
+      <p className="usage-line"><b>{plural(usage.orders, 'order')}</b>, {kg(usage.kg)}{" "}{translate("washed")}{usage.order_limit ? translate(" (limit {value1} orders)", { value1: usage.order_limit }) : ''}</p>
       {usage.kg_limit > 0 && <>
-        <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={usage.kg_limit} aria-valuenow={usage.kg} aria-label="Monthly kg used"><span style={{ width: `${pct}%` }} className={pct >= 90 ? 'hot' : ''} /></div>
-        <p className="usage-note">{usage.kg_left ? `${kg(usage.kg_left)} left of your ${kg(usage.kg_limit)} monthly limit.` : `Monthly limit of ${kg(usage.kg_limit)} reached.`}
-          {info.allow_paid_extra !== false && info.extra_rate_per_kg ? ` Extra weight costs ${rupees(info.extra_rate_per_kg)} per kg.` : usage.kg_left === 0 ? ' New orders open next month.' : ''}</p>
+        <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={usage.kg_limit} aria-valuenow={usage.kg} aria-label={translate("Monthly kg used")}><span style={{ width: `${pct}%` }} className={pct >= 90 ? 'hot' : ''} /></div>
+        <p className="usage-note">{usage.kg_left ? translate("{value1} left of your {value2} monthly limit.", { value1: kg(usage.kg_left), value2: kg(usage.kg_limit) }) : translate("Monthly limit of {value1} reached.", { value1: kg(usage.kg_limit) })}
+          {info.allow_paid_extra !== false && info.extra_rate_per_kg ? translate(" Extra weight costs {value1} per kg.", { value1: rupees(info.extra_rate_per_kg) }) : usage.kg_left === 0 ? translate(" New orders open next month.") : ''}</p>
       </>}
-      <p className="usage-note">Each order is free up to {kg(info.max_kg_per_order)}.{info.allow_paid_extra !== false && info.extra_rate_per_kg ? ` Over that, you can pay ${rupees(info.extra_rate_per_kg)} per extra kg or take some clothes back.` : ''}{info.express_enabled ? ` Express (faster) service costs ${rupees(info.express_fee)}.` : ''}</p>
+      <p className="usage-note">{translate("Each order is free up to")}{" "}{kg(info.max_kg_per_order)}.{info.allow_paid_extra !== false && info.extra_rate_per_kg ? translate(" Over that, you can pay {value1} per extra kg or take some clothes back.", { value1: rupees(info.extra_rate_per_kg) }) : ''}{info.express_enabled ? translate(" Express (faster) service costs {value1}.", { value1: rupees(info.express_fee) }) : ''}</p>
     </section>
   );
 }
@@ -286,44 +287,44 @@ function Slip({ id, cached, close, customer }: { customer:boolean; id: number; c
   const live = order && ['RECEIVED', 'WASHING', 'READY'].includes(order.status);
   useNoScreenshots(!!live);
   return (
-    <Sheet title="Laundry slip" onClose={close} size="sm" className="slip-sheet">
+    <Sheet title={translate("Laundry slip")} onClose={close} size="sm" className="slip-sheet">
       {!order ? (o.error ? <ErrorNote error={o.error} retry={o.reload} /> : <Loading />) : (
         <>
           <article className={`slip s-${order.status.toLowerCase()}`}>
             <span className="slip-hole" aria-hidden="true" />
             <header>
-              <span className="slip-brand">Everjoy Lawndry</span>
+              <span className="slip-brand">{translate("Everjoy Lawndry")}</span>
               <span className="slip-no">{order.tag_no ? <span className="card-no">{order.basket_cards || order.tag_no}</span> : order.order_no}</span>
-              {order.tag_no && <span className="slip-order">Order {order.order_no}</span>}
+              {order.tag_no && <span className="slip-order">{translate("Order")}{" "}{order.order_no}</span>}
               <StatusPill status={order.status} awaiting={isAwaiting(order)} />
             </header>
             {live && order.qr_key ? (
               <div className="slip-qr"><SlipQr orderId={order.id} slipKey={order.qr_key} size={220} /></div>
             ) : live ? (
-              <p className="slip-noqr">The QR could not load. Pull down to refresh, or update the app. {customer ? 'Give staff your mobile and order number at the counter.' : 'At the counter you can also give your basket card no. and show your ID card.'}</p>
+              <p className="slip-noqr">{translate("The QR could not load. Pull down to refresh, or update the app.")}{" "}{customer ? translate("Give staff your mobile and order number at the counter.") : translate("At the counter you can also give your basket card no. and show your ID card.")}</p>
             ) : (
-              <div className={`slip-stamp ${order.status === 'CANCELLED' ? 'void' : ''}`}>{order.status === 'CANCELLED' ? 'Cancelled' : `Collected ${when(order.delivered_at, 'short')}`}</div>
+              <div className={`slip-stamp ${order.status === 'CANCELLED' ? 'void' : ''}`}>{order.status === 'CANCELLED' ? translate("Cancelled") : translate("Collected {value1}", { value1: when(order.delivered_at, 'short') })}</div>
             )}
             <dl className="slip-facts">
-              <div><dt>Clothes</dt><dd>{order.clothes_count}{order.returned_count != null && order.returned_count !== order.clothes_count ? ` (${order.returned_count} returned)` : ''}</dd></div>
-              <div><dt>Weight</dt><dd>{kg(order.weight_kg)}</dd></div>
-              <div><dt>Given in</dt><dd>{when(order.received_at, 'short')}</dd></div>
-              <div><dt>{order.status === 'READY' || order.ready_at ? 'Ready' : 'Expected'}</dt><dd>{when(order.ready_at || order.expected_at, 'short')}</dd></div>
-              {!customer && <div><dt>Room</dt><dd>{order.room_no}, {order.hostel_name}</dd></div>}
-              <div><dt>Service</dt><dd>{order.service_name || 'Wash & fold'}{order.service === 'EXPRESS' ? ', express' : ''}</dd></div>
-              {order.amount > 0 && <div className="wide"><dt>Amount</dt><dd>{rupees(order.amount)} <PayPill o={order} />{order.charge_note ? <small>{order.charge_note}</small> : null}</dd></div>}
-              {order.note && <div className="wide"><dt>Note</dt><dd>{order.note}</dd></div>}
-              {order.cancel_reason && <div className="wide"><dt>Reason</dt><dd>{order.cancel_reason}</dd></div>}
+              <div><dt>{translate("Clothes")}</dt><dd>{order.clothes_count}{order.returned_count != null && order.returned_count !== order.clothes_count ? translate(" ({value1} returned)", { value1: order.returned_count }) : ''}</dd></div>
+              <div><dt>{translate("Weight")}</dt><dd>{kg(order.weight_kg)}</dd></div>
+              <div><dt>{translate("Given in")}</dt><dd>{when(order.received_at, 'short')}</dd></div>
+              <div><dt>{order.status === 'READY' || order.ready_at ? translate("Ready") : translate("Expected")}</dt><dd>{when(order.ready_at || order.expected_at, 'short')}</dd></div>
+              {!customer && <div><dt>{translate("Room")}</dt><dd>{order.room_no}, {order.hostel_name}</dd></div>}
+              <div><dt>{translate("Service")}</dt><dd>{order.service_name || translate("Wash & fold")}{order.service === 'EXPRESS' ? translate(", express") : ''}</dd></div>
+              {order.amount > 0 && <div className="wide"><dt>{translate("Amount")}</dt><dd>{rupees(order.amount)} <PayPill o={order} />{order.charge_note ? <small>{order.charge_note}</small> : null}</dd></div>}
+              {order.note && <div className="wide"><dt>{translate("Note")}</dt><dd>{order.note}</dd></div>}
+              {order.cancel_reason && <div className="wide"><dt>{translate("Reason")}</dt><dd>{order.cancel_reason}</dd></div>}
             </dl>
             <SlipConfirmations order={order} />
             {order.events && (
               <ol className="slip-timeline">
-                {order.events.map((e, i) => <li key={i}><b>{eventLabel(e.type, customer ? 'customer' : 'student')}</b><span>{when(e.at, 'short')}{e.by_name && e.by_role !== 'STUDENT' ? `, by ${e.by_name}` : ''}</span></li>)}
+                {order.events.map((e, i) => <li key={i}><b>{eventLabel(e.type, customer ? 'customer' : 'student')}</b><span>{when(e.at, 'short')}{e.by_name && e.by_role !== 'STUDENT' ? translate(", by {value1}", { value1: e.by_name }) : ''}</span></li>)}
               </ol>
             )}
           </article>
-          {live && <p className="slip-help">Show this QR at the counter when you collect{order.tag_no ? `, or tell them ${order.basket_cards ? 'the basket cards ' + order.basket_cards : 'card ' + order.tag_no}${customer?'':' and show your ID card'}` : ''}. The QR changes every 30 seconds, so a screenshot or a photo of it won't work.</p>}
-          <Button icon="help" block onClick={() => go(`help/new/${order.id}`)}>Report a problem with this order</Button>
+          {live && <p className="slip-help">{translate("Show this QR at the counter when you collect")}{order.tag_no ? translate(", or tell them {value1}{value2}", { value1: order.basket_cards ? 'the basket cards ' + order.basket_cards : 'card ' + order.tag_no, value2: customer?'':' and show your ID card' }) : ''}{translate(". The QR changes every 30 seconds, so a screenshot or a photo of it won't work.")}</p>}
+          <Button icon="help" block onClick={() => go(`help/new/${order.id}`)}>{translate("Report a problem with this order")}</Button>
         </>
       )}
     </Sheet>
@@ -343,36 +344,36 @@ function CodePopup({ r, onClose, onDone }: { r: Pending['requests'][number]; onC
   const [reason, setReason] = useState('');
   const { busy, error, submit } = useFormAction();
   const dispute = async () => {
-    const res = await submit(() => api<{ pending: Pending }>(`/me/orders/${r.order_id}/dispute`, { body: { kind: r.kind, reason } }), 'Told the counter. A complaint was opened for you.');
+    const res = await submit(() => api<{ pending: Pending }>(`/me/orders/${r.order_id}/dispute`, { body: { kind: r.kind, reason } }), translate("Told the counter. A complaint was opened for you."));
     if (res) onDone(res.pending);
   };
   return (
-    <Sheet title={r.kind === 'DROPOFF' ? 'Confirm your drop-off' : 'Confirm your collection'} onClose={onClose} size="sm" className="code-popup">
+    <Sheet title={r.kind === 'DROPOFF' ? translate("Confirm your drop-off") : translate("Confirm your collection")} onClose={onClose} size="sm" className="code-popup">
       <div className="stack">
-        <p className="handover-ask-head"><span className="card-no">{r.tag_no ?? r.order_no}</span><span>{r.staff_name} at the counter is waiting for your code.</span></p>
+        <p className="handover-ask-head"><span className="card-no">{r.tag_no ?? r.order_no}</span><span>{r.staff_name}{" "}{translate("at the counter is waiting for your code.")}</span></p>
         <p className="confirm-sentence">“{r.statement}”</p>
-        {r.amount > 0 && <p className="handover-ask-pay"><Icon name="rupee" size={18} />You pay {rupees(r.amount)} at the counter{r.pay_method ? ` (${r.pay_method === 'UPI' ? 'UPI' : 'cash'})` : ''}.</p>}
+        {r.amount > 0 && <p className="handover-ask-pay"><Icon name="rupee" size={18} />{translate("You pay")}{" "}{rupees(r.amount)}{" "}{translate("at the counter")}{r.pay_method ? ` (${r.pay_method === 'UPI' ? 'UPI' : 'cash'})` : ''}.</p>}
         {wrong ? (
           <>
-            <Field label="What is wrong?" hint="The counter sees this straight away, and the office gets a complaint.">
-              <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} maxLength={300} placeholder={r.kind === 'DROPOFF' ? 'e.g. I gave 9 clothes, not 8' : 'e.g. One shirt is missing'} autoFocus />
+            <Field label={translate("What is wrong?")} hint={translate("The counter sees this straight away, and the office gets a complaint.")}>
+              <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} maxLength={300} placeholder={r.kind === 'DROPOFF' ? translate("e.g. I gave 9 clothes, not 8") : translate("e.g. One shirt is missing")} autoFocus />
             </Field>
             {error && <ErrorNote error={error} />}
             <div className="btn-pair">
-              <Button tone="plain" onClick={() => setWrong(false)}>Back</Button>
-              <Button tone="danger" busy={busy} disabled={reason.trim().length < 3} onClick={dispute}>Tell the counter</Button>
+              <Button tone="plain" onClick={() => setWrong(false)}>{translate("Back")}</Button>
+              <Button tone="danger" busy={busy} disabled={reason.trim().length < 3} onClick={dispute}>{translate("Tell the counter")}</Button>
             </div>
           </>
         ) : (
           <>
             <div className="code-show" aria-live="polite">
-              <span className="code-show-label">If this is right, read this code to the staff:</span>
+              <span className="code-show-label">{translate("If this is right, read this code to the staff:")}</span>
               {failed ? <b className="code-digits">—</b> : <b className="code-digits">{code ? `${code.slice(0, 3)} ${code.slice(3)}` : '··· ···'}</b>}
-              <span className="code-timer"><i style={{ width: `${(left / r.step_seconds) * 100}%` }} />New code in {left} s</span>
+              <span className="code-timer"><i style={{ width: `${(left / r.step_seconds) * 100}%` }} />{translate("New code in")}{" "}{left}{" "}{translate("s")}</span>
             </div>
-            {failed && <ErrorNote error="This screen can't make the code (it needs a secure https page). Ask the staff to help." />}
-            <button type="button" className="link-btn confirm-wrong" onClick={() => setWrong(true)}>Something is wrong</button>
-            <small className="muted">{r.kind === 'PICKUP' ? 'Check your clothes before you give the code. ' : ''}Never give this code to anyone who is not at the laundry counter.</small>
+            {failed && <ErrorNote error={translate("This screen can't make the code (it needs a secure https page). Ask the staff to help.")} />}
+            <button type="button" className="link-btn confirm-wrong" onClick={() => setWrong(true)}>{translate("Something is wrong")}</button>
+            <small className="muted">{r.kind === 'PICKUP' ? translate("Check your clothes before you give the code. ") : ''}{translate("Never give this code to anyone who is not at the laundry counter.")}</small>
           </>
         )}
       </div>
@@ -394,9 +395,9 @@ function SlipConfirmations({ order }: { order: Order }) {
         <span>
           <b>{label}: </b>
           {ok ? `${ack === 'CODE' ? 'you confirmed with your code' : ack === 'COUNTER' ? 'confirmed at the counter' : ack === 'SIGNATURE' ? 'you signed at the counter' : 'you confirmed in the app'}, ${when(at, 'short')}`
-            : ack === 'DISPUTED' ? `you reported a problem${s?.reason ? `: “${s.reason}”` : ''}`
+            : ack === 'DISPUTED' ? translate("you reported a problem{value1}", { value1: s?.reason ? `: “${s.reason}”` : '' })
             : ack === 'OVERRIDE' ? `${kind === 'DROPOFF' ? 'counted as received by the admin without your code' : 'handed over by the admin without your confirmation'}${s?.reason ? ` (${s.reason})` : ''}`
-            : live && kind === 'DROPOFF' ? 'not confirmed yet, so it is not counted as received. Give the code from your phone at the counter.' : ackLabel(ack, kind)}
+            : live && kind === 'DROPOFF' ? translate("not confirmed yet, so it is not counted as received. Give the code from your phone at the counter.") : ackLabel(ack, kind)}
         </span>
         {s?.signature && <SignatureImage name={s.signature} />}
       </div>
@@ -411,10 +412,12 @@ function SlipConfirmations({ order }: { order: Order }) {
   );
 }
 
-export function eventLabel(t: string, member = 'student') {
-  return ({ RECEIVED: 'Received at counter', WASHING: 'Washing started', READY: 'Ready for pickup', DELIVERED: 'Handed over', CANCELLED: 'Cancelled', PAID: 'Payment received', PAYMENT_WAIVED: 'Payment waived', CORRECTED: 'Details corrected',
-    DROPOFF_SIGNED: `Drop-off confirmed by ${member}`, DROPOFF_DISPUTED: 'Problem reported at drop-off', DROPOFF_RESET: 'Drop-off needs confirmation again',
-    PICKUP_SIGNED: `Collection confirmed by ${member}`, PICKUP_DISPUTED: 'Problem reported at collection' } as Record<string, string>)[t] ?? t;
+export function eventLabel(event: string, member = 'student') {
+  if (event === 'DROPOFF_SIGNED') return translate('Drop-off confirmed by {member}', { member: translate(member) });
+  if (event === 'PICKUP_SIGNED') return translate('Collection confirmed by {member}', { member: translate(member) });
+  return translate(({ RECEIVED: 'Received at counter', WASHING: 'Washing started', READY: 'Ready for pickup', DELIVERED: 'Handed over', CANCELLED: 'Cancelled', PAID: 'Payment received', PAYMENT_WAIVED: 'Payment waived', CORRECTED: 'Details corrected',
+    DROPOFF_DISPUTED: 'Problem reported at drop-off', DROPOFF_RESET: 'Drop-off needs confirmation again',
+    PICKUP_DISPUTED: 'Problem reported at collection', COOLDOWN_OVERRIDE: 'Accepted during cooldown', CARD: 'Basket card updated' } as Record<string, string>)[event] ?? event);
 }
 
 /* ---------------------------------------------------------------- orders */
@@ -426,8 +429,8 @@ function MyOrders() {
   const { rows, total } = list.data;
   return (
     <div className="st-page">
-      <h1>My orders</h1>
-      {!rows.length ? <Empty title="No orders yet">Your laundry history will show up here after your first drop-off.</Empty> : (
+      <h1>{translate("My orders")}</h1>
+      {!rows.length ? <Empty title={translate("No orders yet")}>{translate("Your laundry history will show up here after your first drop-off.")}</Empty> : (
         <ul className="history">
           {rows.map(o => (
             <li key={o.id}>
@@ -440,7 +443,7 @@ function MyOrders() {
           ))}
         </ul>
       )}
-      {rows.length < total && <Button block onClick={() => setLimit(limit + 30)}>Show older orders</Button>}
+      {rows.length < total && <Button block onClick={() => setLimit(limit + 30)}>{translate("Show older orders")}</Button>}
     </div>
   );
 }
@@ -450,15 +453,15 @@ function MyOrders() {
 function CustomerPrices({ home }: { home: CustomerHome }) {
   if (!home.services?.length) return null;
   return <section className="customer-prices">
-    <h2>Services and prices</h2>
-    <table className="price-list"><thead><tr><th>Service</th><th className="num">Rate</th></tr></thead><tbody>
+    <h2>{translate("Services and prices")}</h2>
+    <table className="price-list"><thead><tr><th>{translate("Service")}</th><th className="num">{translate("Rate")}</th></tr></thead><tbody>
       {home.services.flatMap(service => service.garment_rates?.length
         ? service.garment_rates.map(garment => (
-          <tr key={service.id + ':' + garment.name}><td>{service.name}<small>{garment.name}</small></td><td className="num">{rupees(garment.rate)} / piece</td></tr>
+          <tr key={service.id + ':' + garment.name}><td>{service.name}<small>{garment.name}</small></td><td className="num">{rupees(garment.rate)}{" "}{translate("/ piece")}</td></tr>
         ))
-        : [<tr key={service.id}><td>{service.name}</td><td className="num">{rupees(service.rate)} / {service.unit === 'KG' ? 'kg' : 'piece'}</td></tr>])}
+        : [<tr key={service.id}><td>{service.name}</td><td className="num">{rupees(service.rate)} / {service.unit === 'KG' ? translate("kg") : translate("piece")}</td></tr>])}
     </tbody></table>
-    {home.info.express_enabled && <p>Express service adds {rupees(home.info.express_fee)} per order.</p>}
+    {home.info.express_enabled && <p>{translate("Express service adds")}{" "}{rupees(home.info.express_fee)}{" "}{translate("per order.")}</p>}
   </section>;
 }
 
@@ -468,34 +471,34 @@ function Help({ home }: { home: Home }) {
   const list = useLoad(() => api<{ rows: Complaint[]; categories: string[] }>('/me/complaints'), []);
   return (
     <div className="st-page">
-      <h1>Help</h1>
-      <Button tone="primary" icon="plus" block onClick={() => go('help/new')} disabled={home.profile.status !== 'ACTIVE'}>Report a problem</Button>
-      {!customer && <a className="guide-link" href="guide/students.html"><Icon name="help" size={20} /><span><b>How to use Everjoy</b><small>Step-by-step guide with pictures</small></span><Icon name="next" size={18} /></a>}
-      <h2 className="sub">My complaints</h2>
+      <h1>{translate("Help")}</h1>
+      <Button tone="primary" icon="plus" block onClick={() => go('help/new')} disabled={home.profile.status !== 'ACTIVE'}>{translate("Report a problem")}</Button>
+      {!customer && <a className="guide-link" href="guide/students.html"><Icon name="help" size={20} /><span><b>{translate("How to use Everjoy")}</b><small>{translate("Step-by-step guide with pictures")}</small></span><Icon name="next" size={18} /></a>}
+      <h2 className="sub">{translate("My complaints")}</h2>
       {!list.data ? (list.error ? <ErrorNote error={list.error} retry={list.reload} /> : <Loading />) : !list.data.rows.length
-        ? <p className="muted">No complaints. If clothes go missing or come back damaged, report it here with the order number.</p>
+        ? <p className="muted">{translate("No complaints. If clothes go missing or come back damaged, report it here with the order number.")}</p>
         : <div className="complaints">{list.data.rows.map(c => <ComplaintCard key={c.id} c={c} />)}</div>}
       {!customer && !!home.services?.length && <>
-        <h2 className="sub">Services and prices</h2>
+        <h2 className="sub">{translate("Services and prices")}</h2>
         <table className="price-list">
-          <thead><tr><th>Service</th><th className="num">{planOf(home).hosteler ? 'Your price' : 'Price'}</th></tr></thead>
+          <thead><tr><th>{translate("Service")}</th><th className="num">{planOf(home).hosteler ? translate("Your price") : translate("Price")}</th></tr></thead>
           <tbody>
             {home.services.map(x => {
               const r = planOf(home).hosteler ? x.hosteler_rate : x.rate;
               const per = x.unit === 'KG' ? 'kg' : 'piece';
-              return <tr key={x.id}><td>{x.name}{planOf(home).hosteler && x.uses_allowance ? <small>Free up to {kg(home.info.max_kg_per_order)} per order</small> : null}</td><td className="num">{r ? `${rupees(r)} / ${per}` : 'Free'}</td></tr>;
+              return <tr key={x.id}><td>{x.name}{planOf(home).hosteler && x.uses_allowance ? <small>{translate("Free up to")}{" "}{kg(home.info.max_kg_per_order)}{" "}{translate("per order")}</small> : null}</td><td className="num">{r ? `${rupees(r)} / ${per}` : translate("Free")}</td></tr>;
             })}
           </tbody>
         </table>
-        <p className="muted small">{planOf(home).label}. Each service gets its own slip.</p>
+        <p className="muted small">{translate(planOf(home).label)}{translate(". Each service gets its own slip.")}</p>
       </>}
-      <h2 className="sub">Good to know</h2>
+      <h2 className="sub">{translate("Good to know")}</h2>
       <dl className="faq">
-        {!customer && <><dt>How much can I give at once?</dt><dd>{kg(home.info.max_kg_per_order)} per order is free with the hostel plan.{home.info.allow_paid_extra !== false && home.info.extra_rate_per_kg ? ` If your clothes weigh more, you can pay ${rupees(home.info.extra_rate_per_kg)} per extra kg or take some back.` : ' Heavier loads need a second order.'} Staff weigh and count your clothes, and the slip appears on your phone.</dd></>}
-        <dt>Can I pay by UPI?</dt><dd>{home.info.upi_id || home.info.has_upi_qr ? 'Yes. Tap “Pay by UPI” on Home to see the QR, pay, and show the payment screen at the counter. Cash also works.' : 'Pay in cash at the counter.'}</dd>
-        <dt>My phone is dead at pickup</dt><dd>{customer ? 'Give staff the mobile number on your account and your order number.' : 'Tell staff your order number and show your ID card. They can find the order without the QR.'}</dd>
-        <dt>I forgot my password</dt><dd>Tap “Forgot your password?” on the sign-in page to get a code at your registered email address.</dd>
-        <dt>Counter timings</dt><dd>{home.info.dropoff_from ? <>Give laundry: {t12(home.info.dropoff_from)}–{t12(home.info.dropoff_to!)}. Collect: {t12(home.info.pickup_from!)}–{t12(home.info.pickup_to!)}. </> : null}{home.info.counter_hours}</dd>
+        {!customer && <><dt>{translate("How much can I give at once?")}</dt><dd>{kg(home.info.max_kg_per_order)}{" "}{translate("per order is free with the hostel plan.")}{home.info.allow_paid_extra !== false && home.info.extra_rate_per_kg ? translate(" If your clothes weigh more, you can pay {value1} per extra kg or take some back.", { value1: rupees(home.info.extra_rate_per_kg) }) : translate(" Heavier loads need a second order.")}{" "}{translate("Staff weigh and count your clothes, and the slip appears on your phone.")}</dd></>}
+        <dt>{translate("Can I pay by UPI?")}</dt><dd>{home.info.upi_id || home.info.has_upi_qr ? translate("Yes. Tap “Pay by UPI” on Home to see the QR, pay, and show the payment screen at the counter. Cash also works.") : translate("Pay in cash at the counter.")}</dd>
+        <dt>{translate("My phone is dead at pickup")}</dt><dd>{customer ? translate("Give staff the mobile number on your account and your order number.") : translate("Tell staff your order number and show your ID card. They can find the order without the QR.")}</dd>
+        <dt>{translate("I forgot my password")}</dt><dd>{translate("Tap “Forgot your password?” on the sign-in page to get a code at your registered email address.")}</dd>
+        <dt>{translate("Counter timings")}</dt><dd>{home.info.dropoff_from ? <>{translate("Give laundry:")}{" "}{t12(home.info.dropoff_from)}–{t12(home.info.dropoff_to!)}{translate(". Collect:")}{" "}{t12(home.info.pickup_from!)}–{t12(home.info.pickup_to!)}. </> : null}{home.info.counter_hours}</dd>
       </dl>
       {sub === 'new' && list.data && <NewComplaint categories={list.data.categories} orderId={orderId} close={() => back('help')} onDone={() => { void list.reload(); back('help'); }} />}
     </div>
@@ -505,12 +508,12 @@ function Help({ home }: { home: Home }) {
 function ComplaintCard({ c }: { c: Complaint }) {
   return (
     <article className={`complaint c-${c.status.toLowerCase()}`}>
-      <header><b>{c.category}</b><span className={`pill cs-${c.status.toLowerCase()}`}>{c.status === 'IN_PROGRESS' ? 'Being checked' : c.status === 'OPEN' ? 'Sent' : 'Resolved'}</span></header>
+      <header><b>{translate(c.category)}</b><span className={`pill cs-${c.status.toLowerCase()}`}>{c.status === 'IN_PROGRESS' ? translate("Being checked") : c.status === 'OPEN' ? translate("Sent") : translate("Resolved")}</span></header>
       <p>{c.description}</p>
       <small>{c.order_no ? `${c.order_no}, ` : ''}{ago(c.created_at)}</small>
       {c.photo && <Photo name={c.photo} alt="Photo you attached" />}
       {c.updates?.filter(u => u.message).map((u, i) => (
-        <blockquote key={i} className={u.by_role === 'STUDENT' ? 'mine' : ''}><p>{u.message}</p><cite>{u.by_role === 'STUDENT' ? 'You' : u.by_name}, {ago(u.at)}</cite></blockquote>
+        <blockquote key={i} className={u.by_role === 'STUDENT' ? 'mine' : ''}><p>{u.message}</p><cite>{u.by_role === 'STUDENT' ? translate("You") : u.by_name}, {ago(u.at)}</cite></blockquote>
       ))}
     </article>
   );
@@ -526,31 +529,31 @@ function NewComplaint({ categories, orderId, close, onDone }: { categories: stri
     const form = new FormData();
     Object.entries(f).forEach(([k, v]) => form.append(k, v));
     if (photo) { const small = await shrinkPhoto(photo); form.append('photo', small, small === photo ? photo.name : 'photo.jpg'); }
-    if (await submit(() => api('/me/complaints', { form }), 'Complaint sent. You will get a reply here.')) onDone();
+    if (await submit(() => api('/me/complaints', { form }), translate("Complaint sent. You will get a reply here."))) onDone();
   };
   return (
-    <Sheet title="Report a problem" onClose={close}>
+    <Sheet title={translate("Report a problem")} onClose={close}>
       <form className="stack" onSubmit={send}>
-        <Field label="Which order?">
+        <Field label={translate("Which order?")}>
           <select value={f.orderId} onChange={e => setF({ ...f, orderId: e.target.value })}>
-            <option value="">Not about one order</option>
-            {orders.data?.rows.map(o => <option key={o.id} value={o.id}>{o.order_no}, {when(o.received_at, 'date')}, {o.clothes_count} clothes</option>)}
+            <option value="">{translate("Not about one order")}</option>
+            {orders.data?.rows.map(o => <option key={o.id} value={o.id}>{o.order_no}, {when(o.received_at, 'date')}, {o.clothes_count}{" "}{translate("clothes")}</option>)}
           </select>
         </Field>
-        <Field label="What went wrong?">
+        <Field label={translate("What went wrong?")}>
           <select value={f.category} onChange={e => setF({ ...f, category: e.target.value })} required>
-            <option value="">Choose</option>
-            {categories.map(c => <option key={c}>{c}</option>)}
+            <option value="">{translate("Choose")}</option>
+            {categories.map(c => <option key={c} value={c}>{translate(c)}</option>)}
           </select>
         </Field>
-        <Field label="Tell us more" hint="Colour, brand or name label help staff find missing items">
+        <Field label={translate("Tell us more")} hint={translate("Colour, brand or name label help staff find missing items")}>
           <textarea rows={4} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} required />
         </Field>
-        <Field label="Photo (optional)">
+        <Field label={translate("Photo (optional)")}>
           <input type="file" accept="image/*" capture="environment" onChange={e => setPhoto(e.target.files?.[0] ?? null)} />
         </Field>
         {error && <ErrorNote error={error} />}
-        <Button tone="primary" block busy={busy} disabled={!f.category || f.description.trim().length < 5}>Send complaint</Button>
+        <Button tone="primary" block busy={busy} disabled={!f.category || f.description.trim().length < 5}>{translate("Send complaint")}</Button>
       </form>
     </Sheet>
   );
@@ -562,29 +565,29 @@ function Profile({ home, onSaved, onSignOut, user, onUser }: { home: Home; onSav
   const [, sub] = useRoute();
   if (isCustomerHome(home)) return <CustomerAccount profile={home.profile} onSignOut={onSignOut} user={user} onUser={onUser} onSaved={onSaved} sub={sub}/>;
   const p = home.profile;
-  const status: Record<string, ReactNode> = { ACTIVE: 'Approved', PENDING: 'Waiting for approval', REJECTED: 'Needs a fix', SUSPENDED: 'On hold' };
+  const status: Record<string, string> = { ACTIVE: 'Approved', PENDING: 'Waiting for approval', REJECTED: 'Needs a fix', SUSPENDED: 'On hold' };
   return (
     <div className="st-page">
-      <h1>Profile</h1>
+      <div className="row-between"><h1>{translate("Profile")}</h1><LanguagePicker /></div>
       <ProfilePhoto p={p} onSaved={onSaved} />
       <dl className="profile-card">
-        <div><dt>Name</dt><dd>{p.name}</dd></div>
-        <div><dt>ID card no.</dt><dd>{p.id_card_no}</dd></div>
-        <div><dt>Mobile</dt><dd>{p.mobile}</dd></div>
-        <div><dt>University email</dt><dd>{p.email ?? <AddEmail onSaved={onSaved} />}{p.email && <small>{p.email_verified_at ? 'Sign-in codes are sent here' : 'Confirmed at your next sign-in on a new phone'}</small>}</dd></div>
-        <div><dt>Hostel and room</dt><dd>{p.hostel_name}, room {p.room_no}{p.pending_hostel_id ? <small>Change to {p.pending_hostel_name}, room {p.pending_room_no} is waiting for the counter</small> : null}</dd></div>
-        {p.status === 'ACTIVE' && <div><dt>Hostel plan</dt><dd>{planOf(home).label}</dd></div>}
-        <div><dt>Account</dt><dd><span className={`pill acc-${p.status.toLowerCase()}`}>{status[p.status]}</span></dd></div>
+        <div><dt>{translate("Name")}</dt><dd>{p.name}</dd></div>
+        <div><dt>{translate("ID card no.")}</dt><dd>{p.id_card_no}</dd></div>
+        <div><dt>{translate("Mobile")}</dt><dd>{p.mobile}</dd></div>
+        <div><dt>{translate("University email")}</dt><dd>{p.email ?? <AddEmail onSaved={onSaved} />}{p.email && <small>{p.email_verified_at ? translate("Sign-in codes are sent here") : translate("Confirmed at your next sign-in on a new phone")}</small>}</dd></div>
+        <div><dt>{translate("Hostel and room")}</dt><dd>{p.hostel_name}{translate(", room")}{" "}{p.room_no}{p.pending_hostel_id ? <small>{translate("Change to")}{" "}{p.pending_hostel_name}{translate(", room")}{" "}{p.pending_room_no}{" "}{translate("is waiting for the counter")}</small> : null}</dd></div>
+        {p.status === 'ACTIVE' && <div><dt>{translate("Hostel plan")}</dt><dd>{translate(planOf(home).label)}</dd></div>}
+        <div><dt>{translate("Account")}</dt><dd><span className={`pill acc-${p.status.toLowerCase()}`}>{translate(status[p.status])}</span></dd></div>
       </dl>
       <div className="menu-list">
-        <button onClick={() => go('me/edit')}><Icon name="edit" /><span>Change room, hostel or mobile</span><Icon name="next" size={18} /></button>
-        <button onClick={() => go('me/myqr')}><Icon name="qr" /><span>My ID QR for the counter</span><Icon name="next" size={18} /></button>
-        <button onClick={() => go('me/password')}><Icon name="lock" /><span>Change password</span><Icon name="next" size={18} /></button>
-        <button onClick={onSignOut} className="danger"><Icon name="logout" /><span>Sign out</span></button>
+        <button onClick={() => go('me/edit')}><Icon name="edit" /><span>{translate("Change room, hostel or mobile")}</span><Icon name="next" size={18} /></button>
+        <button onClick={() => go('me/myqr')}><Icon name="qr" /><span>{translate("My ID QR for the counter")}</span><Icon name="next" size={18} /></button>
+        <button onClick={() => go('me/password')}><Icon name="lock" /><span>{translate("Change password")}</span><Icon name="next" size={18} /></button>
+        <button onClick={onSignOut} className="danger"><Icon name="logout" /><span>{translate("Sign out")}</span></button>
       </div>
-      <p className="muted small">Tip: in your browser menu, choose “Add to Home screen” to open Everjoy like an app.</p>
+      <p className="muted small">{translate("Tip: in your browser menu, choose “Add to Home screen” to open Everjoy like an app.")}</p>
       {sub === 'edit' && <EditProfile p={p} close={() => back('me')} onSaved={() => { onSaved(); back('me'); }} />}
-      {sub === 'password' && <Sheet title="Change password" onClose={() => back('me')} size="sm"><ChangePassword user={user} onDone={u => { onUser(u); back('me'); }} /></Sheet>}
+      {sub === 'password' && <Sheet title={translate("Change password")} onClose={() => back('me')} size="sm"><ChangePassword user={user} onDone={u => { onUser(u); back('me'); }} /></Sheet>}
     </div>
   );
 }
@@ -593,21 +596,21 @@ function CustomerAccount({ profile, user, onUser, onSaved, onSignOut, sub }: {
   profile:CustomerProfile; user:User; onUser:(u:User)=>void; onSaved:()=>void; onSignOut:()=>void; sub?:string;
 }) {
   return <div className="st-page">
-    <h1>Profile</h1>
+    <div className="row-between"><h1>{translate("Profile")}</h1><LanguagePicker /></div>
     <ProfilePhoto p={profile} onSaved={onSaved}/>
     <dl className="profile-card">
-      <div><dt>Name</dt><dd>{profile.name}</dd></div>
-      <div><dt>Mobile</dt><dd>{profile.mobile}</dd></div>
-      <div><dt>Email</dt><dd>{profile.email}{profile.email_verified_at && <small>Verified</small>}</dd></div>
-      <div><dt>Address</dt><dd>{profile.address}</dd></div>
+      <div><dt>{translate("Name")}</dt><dd>{profile.name}</dd></div>
+      <div><dt>{translate("Mobile")}</dt><dd>{profile.mobile}</dd></div>
+      <div><dt>{translate("Email")}</dt><dd>{profile.email}{profile.email_verified_at && <small>{translate("Verified")}</small>}</dd></div>
+      <div><dt>{translate("Address")}</dt><dd>{profile.address}</dd></div>
     </dl>
     <div className="menu-list">
-      <button onClick={()=>go('me/edit')}><Icon name="edit"/><span>Edit name and address</span><Icon name="next" size={18}/></button>
-      <button onClick={()=>go('me/password')}><Icon name="lock"/><span>Change password</span><Icon name="next" size={18}/></button>
-      <button className="danger" onClick={onSignOut}><Icon name="logout"/><span>Sign out</span></button>
+      <button onClick={()=>go('me/edit')}><Icon name="edit"/><span>{translate("Edit name and address")}</span><Icon name="next" size={18}/></button>
+      <button onClick={()=>go('me/password')}><Icon name="lock"/><span>{translate("Change password")}</span><Icon name="next" size={18}/></button>
+      <button className="danger" onClick={onSignOut}><Icon name="logout"/><span>{translate("Sign out")}</span></button>
     </div>
     {sub==='edit' && <CustomerProfileForm profile={profile} close={()=>back('me')} onSaved={()=>{onSaved();back('me');}}/>}
-    {sub==='password' && <Sheet title="Change password" onClose={()=>back('me')} size="sm"><ChangePassword user={user} onDone={u=>{onUser(u);back('me');}}/></Sheet>}
+    {sub==='password' && <Sheet title={translate("Change password")} onClose={()=>back('me')} size="sm"><ChangePassword user={user} onDone={u=>{onUser(u);back('me');}}/></Sheet>}
   </div>;
 }
 
@@ -617,13 +620,13 @@ function CustomerProfileForm({profile,close,onSaved}: {profile:CustomerProfile;c
   const {busy,error,submit} = useFormAction();
   async function save(e:FormEvent) {
     e.preventDefault();
-    const result=await submit(()=>api('/me/profile',{method:'PATCH',body:{name,address}}),'Profile saved');
+    const result=await submit(()=>api('/me/profile',{method:'PATCH',body:{name,address}}),translate("Profile saved"));
     if (result !== undefined) onSaved();
   }
-  return <Sheet title="Edit profile" onClose={close} size="sm"><form className="stack" onSubmit={save}>
-    <Field label="Full name"><input autoComplete="name" required minLength={2} maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></Field>
-    <Field label="Address"><textarea autoComplete="street-address" required minLength={3} maxLength={300} value={address} onChange={e=>setAddress(e.target.value)}/></Field>
-    {error && <ErrorNote error={error}/>}<Button tone="primary" busy={busy}>Save changes</Button>
+  return <Sheet title={translate("Edit profile")} onClose={close} size="sm"><form className="stack" onSubmit={save}>
+    <Field label={translate("Full name")}><input autoComplete="name" required minLength={2} maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></Field>
+    <Field label={translate("Address")}><textarea autoComplete="street-address" required minLength={3} maxLength={300} value={address} onChange={e=>setAddress(e.target.value)}/></Field>
+    {error && <ErrorNote error={error}/>}<Button tone="primary" busy={busy}>{translate("Save changes")}</Button>
   </form></Sheet>;
 }
 
@@ -636,26 +639,26 @@ function EditProfile({ p, close, onSaved }: { p: Student; close: () => void; onS
     e.preventDefault();
     const body = identity ? f : { mobile: f.mobile, hostelId: f.hostelId, roomNo: f.roomNo };
     const moved = !identity && (f.hostelId !== String(p.hostel_id) || f.roomNo.trim().toUpperCase() !== p.room_no);
-    if (await submit(() => api('/me/profile', { method: 'PATCH', body }), p.status === 'REJECTED' ? 'Sent again for approval' : moved ? 'Saved. The counter will check your new room before it changes.' : 'Profile saved')) onSaved();
+    if (await submit(() => api('/me/profile', { method: 'PATCH', body }), p.status === 'REJECTED' ? translate("Sent again for approval") : moved ? translate("Saved. The counter will check your new room before it changes.") : translate("Profile saved"))) onSaved();
   };
   return (
-    <Sheet title={p.status === 'REJECTED' ? 'Fix and resubmit' : 'Edit details'} onClose={close}>
+    <Sheet title={p.status === 'REJECTED' ? translate("Fix and resubmit") : translate("Edit details")} onClose={close}>
       <form className="stack" onSubmit={save}>
         {identity ? <>
-          <Field label="Full name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label="ID card no."><input value={f.idCardNo} onChange={e => setF({ ...f, idCardNo: e.target.value })} autoCapitalize="characters" /></Field>
-        </> : <p className="muted small">Name and ID card no. are locked after approval. A new hostel or room changes only after the counter checks it.</p>}
-        <Field label="Mobile number"><input value={f.mobile} onChange={e => setF({ ...f, mobile: e.target.value })} inputMode="tel" /></Field>
+          <Field label={translate("Full name")}><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label={translate("ID card no.")}><input value={f.idCardNo} onChange={e => setF({ ...f, idCardNo: e.target.value })} autoCapitalize="characters" /></Field>
+        </> : <p className="muted small">{translate("Name and ID card no. are locked after approval. A new hostel or room changes only after the counter checks it.")}</p>}
+        <Field label={translate("Mobile number")}><input value={f.mobile} onChange={e => setF({ ...f, mobile: e.target.value })} inputMode="tel" /></Field>
         <div className="field-row">
-          <Field label="Hostel">
+          <Field label={translate("Hostel")}>
             <select value={f.hostelId} onChange={e => setF({ ...f, hostelId: e.target.value })}>
               {(info.data?.hostels ?? [{ id: p.hostel_id, name: p.hostel_name }]).map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
             </select>
           </Field>
-          <Field label="Room no."><input value={f.roomNo} onChange={e => setF({ ...f, roomNo: e.target.value })} autoCapitalize="characters" /></Field>
+          <Field label={translate("Room no.")}><input value={f.roomNo} onChange={e => setF({ ...f, roomNo: e.target.value })} autoCapitalize="characters" /></Field>
         </div>
         {error && <ErrorNote error={error} />}
-        <Button tone="primary" block busy={busy}>{p.status === 'REJECTED' ? 'Send for approval' : 'Save'}</Button>
+        <Button tone="primary" block busy={busy}>{p.status === 'REJECTED' ? translate("Send for approval") : translate("Save")}</Button>
       </form>
     </Sheet>
   );
@@ -664,12 +667,12 @@ function EditProfile({ p, close, onSaved }: { p: Student; close: () => void; onS
 function MyQr({ profile, close }: { profile: Student; close: () => void }) {
   useNoScreenshots();
   return (
-    <Sheet title="My ID for the counter" onClose={close} size="sm">
+    <Sheet title={translate("My ID for the counter")} onClose={close} size="sm">
       <div className="my-qr">
-        <QrImage text={`EJS:${profile.id_card_no}`} size={220} />
+        <QrImage text={translate("EJS:{value1}", { value1: profile.id_card_no })} size={220} />
         <b>{profile.name}</b>
         <span>{profile.id_card_no}</span>
-        <p className="muted small">Staff scan this to open your account. Keep your physical ID card ready too.</p>
+        <p className="muted small">{translate("Staff scan this to open your account. Keep your physical ID card ready too.")}</p>
       </div>
     </Sheet>
   );
@@ -679,8 +682,8 @@ function Inbox({ close }: { close: () => void }) {
   const list = useLoad(() => api<{ rows: Notice[]; unread: number }>('/notifications'), []);
   useEffect(() => { if (list.data?.unread) void api('/notifications/read', { method: 'POST' }).catch(() => {}); }, [list.data?.unread]);
   return (
-    <Sheet title="Notifications" onClose={close}>
-      {!list.data ? <Loading /> : !list.data.rows.length ? <Empty icon="bell" title="No notifications yet">Updates about your laundry will appear here.</Empty> : (
+    <Sheet title={translate("Notifications")} onClose={close}>
+      {!list.data ? <Loading /> : !list.data.rows.length ? <Empty icon="bell" title={translate("No notifications yet")}>{translate("Updates about your laundry will appear here.")}</Empty> : (
         <ul className="inbox">
           {list.data.rows.map(n => (
             <li key={n.id} className={n.read_at ? '' : 'unread'}>
@@ -705,16 +708,16 @@ function ProfilePhoto({ p, onSaved }: { p: Student | CustomerProfile; onSaved: (
     const small = await shrinkPhoto(file, 900);
     const form = new FormData();
     form.append('photo', small, 'photo.jpg');
-    if (await run(() => api('/me/photo', { form }), 'Photo saved') !== undefined) onSaved();
+    if (await run(() => api('/me/photo', { form }), translate("Photo saved")) !== undefined) onSaved();
   };
   return (
     <div className="photo-row profile-photo">
       <Avatar name={p.name} photo={p.photo} size={88} />
       <div className="stack">
-        {locked ? <p className="muted small">Your photo is checked by the counter. To change it, ask at the counter.</p> : <>
-          <p className="muted small">{customer ? 'Profile photo (optional)' : p.photo ? 'Staff compare this with your face at the counter.' : 'Add a clear photo of your face. Staff compare it with you at the counter.'}</p>
+        {locked ? <p className="muted small">{translate("Your photo is checked by the counter. To change it, ask at the counter.")}</p> : <>
+          <p className="muted small">{customer ? translate("Profile photo (optional)") : p.photo ? translate("Staff compare this with your face at the counter.") : translate("Add a clear photo of your face. Staff compare it with you at the counter.")}</p>
           <label className={`btn btn-quiet btn-sm${busy ? ' is-busy' : ''}`}>
-            <Icon name="camera" size={18} /><span>{p.photo ? 'Change photo' : 'Add photo'}</span>
+            <Icon name="camera" size={18} /><span>{p.photo ? translate("Change photo") : translate("Add photo")}</span>
             <input type="file" accept="image/*" capture="user" hidden onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
         </>}
@@ -729,9 +732,9 @@ function AddEmail({ onSaved }: { onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [otp, setOtp] = useState<OtpStart | null>(null);
   const { busy, error, submit } = useFormAction();
-  if (!open) return <button type="button" className="link-btn" onClick={() => setOpen(true)}>Add your university email</button>;
+  if (!open) return <button type="button" className="link-btn" onClick={() => setOpen(true)}>{translate("Add your university email")}</button>;
   // The email is saved only after the code sent to it is typed in.
-  if (otp) return <Sheet title="Confirm your email" onClose={() => setOtp(null)} size="sm"><OtpStep start={otp} onDone={() => { toast('Email added'); setOtp(null); onSaved(); }} onBack={() => setOtp(null)} /></Sheet>;
+  if (otp) return <Sheet title={translate("Confirm your email")} onClose={() => setOtp(null)} size="sm"><OtpStep start={otp} onDone={() => { toast(translate("Email added")); setOtp(null); onSaved(); }} onBack={() => setOtp(null)} /></Sheet>;
   const save = async (e: FormEvent) => {
     e.preventDefault();
     const r = await submit(() => api<OtpStart>('/me/email', { method: 'PUT', body: { email } }));
@@ -739,9 +742,9 @@ function AddEmail({ onSaved }: { onSaved: () => void }) {
   };
   return (
     <form className="stack" onSubmit={save}>
-      <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@university.edu" inputMode="email" autoCapitalize="none" aria-label="University email" />
+      <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder={translate("name@university.edu")} inputMode="email" autoCapitalize="none" aria-label={translate("University email")} />
       {error && <ErrorNote error={error} />}
-      <Button size="sm" tone="primary" busy={busy} disabled={!email.includes('@')}>Save email</Button>
+      <Button size="sm" tone="primary" busy={busy} disabled={!email.includes('@')}>{translate("Save email")}</Button>
     </form>
   );
 }

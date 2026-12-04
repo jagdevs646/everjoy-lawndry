@@ -1,0 +1,4 @@
+.docs-language { display: inline-flex; align-items: center; gap: 8px; font-size: .875rem; }
+.docs-language select { padding: 4px 8px; min-height: 44px; font: inherit; border: 1px solid currentColor; border-radius: 8px; }
+.docs-language [lang="hi"], html[lang="hi"] body { font-family: system-ui, 'Noto Sans Devanagari Variable', sans-serif; }
+header.g-top { flex-wrap: wrap; }

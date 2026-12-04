@@ -1,3 +1,5 @@
+import { translate } from './i18n';
+import { LanguagePicker } from './language-picker';
 import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError, Student, Hostel, OtpStart, SignedIn, User } from './api';
 import { go, shrinkPhoto, toast, useFormAction, useLoad, useRoute } from './lib';
@@ -25,34 +27,34 @@ export function OtpStep({ start, onDone, onBack }: { start: OtpStart; onDone: (r
   }, [wait]);
   const verify = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (reset && pw.next !== pw.again) { setError('The two passwords do not match.'); return; }
+    if (reset && pw.next !== pw.again) { setError(translate("The two passwords do not match.")); return; }
     const r = await submit(() => api<SignedIn>('/auth/otp', { workspace: '', body: { challenge: challenge.challenge, code, ...(reset ? { newPassword: pw.next } : {}) } }));
     if (r) onDone(r);
   };
   const again = async () => {
     setError('');
-    const r = await resend.submit(() => api<OtpStart>('/auth/otp/resend', { workspace: '', body: { challenge: challenge.challenge } }), 'New code sent');
+    const r = await resend.submit(() => api<OtpStart>('/auth/otp/resend', { workspace: '', body: { challenge: challenge.challenge } }), translate("New code sent"));
     if (r) { setChallenge(r); setCode(''); setWait(30); }
   };
   const what = start.purpose === 'LOGIN' ? 'This is a new phone or browser for your account.' : start.purpose === 'CLAIM' ? 'Your account was added by the laundry office.'
     : start.purpose === 'RESET' ? 'To choose a new password, confirm it’s you.' : start.purpose === 'EMAIL' ? 'Confirm this is your email.' : 'One last step to register.';
   return (
     <form className="auth-card" onSubmit={verify} noValidate>
-      <button type="button" className="auth-back" onClick={onBack}><Icon name="back" size={18} />Back</button>
-      <h1>Check your email</h1>
-      <p className="lede">{what} We sent a 6-digit code to <b>{challenge.email_hint}</b>.</p>
-      <Field label="Code from the email" hint="It works for 10 minutes. Check the spam folder too.">
+      <button type="button" className="auth-back" onClick={onBack}><Icon name="back" size={18} />{translate("Back")}</button>
+      <h1>{translate("Check your email")}</h1>
+      <p className="lede">{translate(what)}{" "}{translate("We sent a 6-digit code to")}{" "}<b>{challenge.email_hint}</b>.</p>
+      <Field label={translate("Code from the email")} hint={translate("It works for 10 minutes. Check the spam folder too.")}>
         <input className="otp-input" value={code} onChange={e => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(v); }}
-          inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="6-digit code" />
+          inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label={translate("6-digit code")} />
       </Field>
       {reset && <div className="field-row">
-        <Field label="New password" hint="At least 6 characters"><input type="password" value={pw.next} onChange={e => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" /></Field>
-        <Field label="Repeat password"><input type="password" value={pw.again} onChange={e => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" /></Field>
+        <Field label={translate("New password")} hint={translate("At least 6 characters")}><input type="password" value={pw.next} onChange={e => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" /></Field>
+        <Field label={translate("Repeat password")}><input type="password" value={pw.again} onChange={e => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" /></Field>
       </div>}
       {(error || resend.error) && <ErrorNote error={error || resend.error} />}
-      <Button tone="primary" size="lg" block busy={busy} disabled={code.length !== 6 || (reset && pw.next.length < 6)}>{reset ? 'Save new password' : 'Continue'}</Button>
-      <Button type="button" tone="plain" block busy={resend.busy} disabled={wait > 0} onClick={again}>{wait > 0 ? `Send a new code in ${wait} s` : 'Send a new code'}</Button>
-      <p className="auth-foot">Wrong email or no access to it? Ask at the laundry counter; staff can update your email.</p>
+      <Button tone="primary" size="lg" block busy={busy} disabled={code.length !== 6 || (reset && pw.next.length < 6)}>{reset ? translate("Save new password") : translate("Continue")}</Button>
+      <Button type="button" tone="plain" block busy={resend.busy} disabled={wait > 0} onClick={again}>{wait > 0 ? translate("Send a new code in {value1} s", { value1: wait }) : translate("Send a new code")}</Button>
+      <p className="auth-foot">{translate("Wrong email or no access to it? Ask at the laundry counter; staff can update your email.")}</p>
     </form>
   );
 }
@@ -73,21 +75,22 @@ export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
             <div className="demo-tag">
               <span className="demo-tag-hole" />
               <span className="demo-tag-no">EJ-1042</span>
-              <span className="demo-tag-line">14 clothes · 4.2 kg</span>
+              <span className="demo-tag-line">{translate("14 clothes · 4.2 kg")}</span>
               <div className="demo-tag-stub">
                 <Icon name="qr" size={38} />
-                <span>Checked in<strong>Mon, 10:15 AM</strong></span>
+                <span>{translate("Checked in")}<strong>{translate("Mon, 10:15 AM")}</strong></span>
               </div>
             </div>
           </div>
         </div>
-        <p className="public-pitch">Campus &amp; counter services</p>
+        <p className="public-pitch">{translate("Campus & counter services")}</p>
       </aside>
       <main className="public-main">
         <div className="public-brand-mobile"><Brand /></div>
+        <div className="public-language"><LanguagePicker /></div>
         {isApp && info.error && !info.data && <div className="server-problem"><ErrorNote error={info.error} retry={info.reload} /></div>}
         {(page === 'register' || page === 'claim') && (info.data?.campuses?.length ?? 0) > 1 &&
-          <Field label="Which university?"><select value={campus || info.data?.campuses?.[0]?.id} onChange={e => { selectWorkspace(e.target.value); setCampus(e.target.value); }}>
+          <Field label={translate("Which university?")}><select value={campus || info.data?.campuses?.[0]?.id} onChange={e => { selectWorkspace(e.target.value); setCampus(e.target.value); }}>
             {info.data?.campuses?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select></Field>}
         {page === 'register'
@@ -107,7 +110,7 @@ export function PublicApp({ onSignedIn }: { onSignedIn: (u: User) => void }) {
 
 function LoginLocation({ options, value, set }: { options?: Info['campuses']; value: string; set: (id:string)=>void }) {
   if (!options?.length) return null;
-  return <Field label="Which account location?"><select value={value} onChange={e=>set(e.target.value)}>
+  return <Field label={translate("Which account location?")}><select value={value} onChange={e=>set(e.target.value)}>
     {options.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
   </select></Field>;
 }
@@ -126,31 +129,31 @@ function SignIn({ onSignedIn, counterHours, onChooseCampus, loginOptions, loginW
     if ('otp_required' in r) { setOtp(r); return; }
     onSignedIn(r.user);
   };
-  if (otp) return <OtpStep start={otp} onDone={r => { if (otp.purpose === 'RESET') toast('New password saved'); onSignedIn(r.user); }} onBack={() => { setOtp(null); setPassword(''); }} />;
+  if (otp) return <OtpStep start={otp} onDone={r => { if (otp.purpose === 'RESET') toast(translate("New password saved")); onSignedIn(r.user); }} onBack={() => { setOtp(null); setPassword(''); }} />;
   if (forgot) return <Forgot loginId={loginId} loginWorkspace={loginWorkspace} loginOptions={loginOptions} onSelectWorkspace={onSelectWorkspace} onChooseCampus={onChooseCampus} counterHours={counterHours} onCode={o => { setForgot(false); setOtp(o); }} onBack={() => setForgot(false)} />;
   return (
     <form className="auth-card" onSubmit={submit} noValidate>
-      <h1>Sign in</h1>
-      <p className="lede">Use your username, student ID or mobile number.</p>
+      <h1>{translate("Sign in")}</h1>
+      <p className="lede">{translate("Use your username, student ID or mobile number.")}</p>
       <LoginLocation options={loginOptions} value={loginWorkspace} set={onSelectWorkspace}/>
-      <Field label="Mobile, ID card no. or username">
+      <Field label={translate("Mobile, ID card no. or username")}>
         <input value={loginId} onChange={e => setLoginId(e.target.value)} autoComplete="username" autoCapitalize="characters" spellCheck={false} required autoFocus />
       </Field>
-      <Field label="Password">
+      <Field label={translate("Password")}>
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
       </Field>
-      <button type="button" className="link-btn login-recovery" onClick={() => setForgot(true)}>Forgot password?</button>
+      <button type="button" className="link-btn login-recovery" onClick={() => setForgot(true)}>{translate("Forgot password?")}</button>
       {error && <ErrorNote error={error} />}
-      <Button tone="primary" size="lg" block busy={busy} disabled={!loginId || !password}>Sign in</Button>
+      <Button tone="primary" size="lg" block busy={busy} disabled={!loginId || !password}>{translate("Sign in")}</Button>
       <details className="login-setup">
-        <summary>Create or claim an account</summary>
-        <a href="#/register">Register with your student ID</a>
-        <a href="#/claim">Use a claim code</a>
-        <a href="#/customer">Create a customer account</a>
+        <summary>{translate("Create or claim an account")}</summary>
+        <a href="#/register">{translate("Register with your student ID")}</a>
+        <a href="#/claim">{translate("Use a claim code")}</a>
+        <a href="#/customer">{translate("Create a customer account")}</a>
       </details>
       <div className="login-links">
-        <a href="guide/students.html">Student guide</a>
-        {!isApp && <a href="/download.html">Get the app</a>}
+        <a href="guide/students.html">{translate("Student guide")}</a>
+        {!isApp && <a href="/download.html">{translate("Get the app")}</a>}
       </div>
     </form>
   );
@@ -167,14 +170,14 @@ function Forgot({ loginId, counterHours, onCode, onBack, loginWorkspace, loginOp
   };
   return (
     <form className="auth-card" onSubmit={send} noValidate>
-      <button type="button" className="auth-back" onClick={onBack}><Icon name="back" size={18} />Sign in</button>
-      <h1>Forgot password</h1>
-      <p className="lede">Enter your customer mobile number or student ID. We’ll email a code to the address on your account.</p>
+      <button type="button" className="auth-back" onClick={onBack}><Icon name="back" size={18} />{translate("Sign in")}</button>
+      <h1>{translate("Forgot password")}</h1>
+      <p className="lede">{translate("Enter your customer mobile number or student ID. We’ll email a code to the address on your account.")}</p>
       <LoginLocation options={loginOptions} value={loginWorkspace} set={onSelectWorkspace}/>
-      <Field label="Mobile or ID card no."><input value={id} onChange={e => setId(e.target.value)} autoCapitalize="characters" spellCheck={false} autoFocus /></Field>
+      <Field label={translate("Mobile or ID card no.")}><input value={id} onChange={e => setId(e.target.value)} autoCapitalize="characters" spellCheck={false} autoFocus /></Field>
       {error && <ErrorNote error={error} />}
-      <Button tone="primary" size="lg" block busy={busy} disabled={!id.trim()}>Email me a code</Button>
-      <p className="auth-foot">No email on your account, or you are staff? Ask at the laundry counter{counterHours ? ` (${counterHours})` : ''}: staff or the admin can give you a temporary password.</p>
+      <Button tone="primary" size="lg" block busy={busy} disabled={!id.trim()}>{translate("Email me a code")}</Button>
+      <p className="auth-foot">{translate("No email on your account, or you are staff? Ask at the laundry counter")}{counterHours ? ` (${counterHours})` : ''}{translate(": staff or the admin can give you a temporary password.")}</p>
     </form>
   );
 }
@@ -190,7 +193,7 @@ function CustomerRegister({ onSignedIn }: { onSignedIn: (user: User) => void }) 
   }
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (draft.password !== draft.repeat) { setError('The two passwords do not match.'); return; }
+    if (draft.password !== draft.repeat) { setError(translate("The two passwords do not match.")); return; }
     const {repeat, ...body} = draft;
     const result = await submit(() => api<SignedIn | OtpStart>('/auth/customer-signup', { body, workspace: '' }).catch((err: ApiError) => {
       if (err.details?.code === 'CUSTOMER_CLAIM_REQUIRED') setClaimRequired(true);
@@ -202,19 +205,19 @@ function CustomerRegister({ onSignedIn }: { onSignedIn: (user: User) => void }) 
   }
   if (otp) return <OtpStep start={otp} onDone={result => onSignedIn(result.user)} onBack={() => setOtp(null)} />;
   return <form className="auth-card" onSubmit={save}>
-    <a className="auth-back" href="#/"><Icon name="back" size={18} />Sign in</a>
-    <h1>Create a customer account</h1>
-    <Field label="Full name"><input required maxLength={80} autoComplete="name" value={draft.name} onChange={e => field('name',e.target.value)} /></Field>
-    <Field label="Mobile number" hint="Use this number to sign in."><input required type="tel" inputMode="tel" autoComplete="tel" placeholder="10-digit mobile number" value={draft.mobile} onChange={e => field('mobile',e.target.value)} /></Field>
-    <Field label="Email"><input required type="email" autoComplete="email" value={draft.email} onChange={e => field('email',e.target.value)} /></Field>
-    <Field label="Address"><textarea required minLength={3} maxLength={300} autoComplete="street-address" value={draft.address} onChange={e => field('address',e.target.value)} /></Field>
+    <a className="auth-back" href="#/"><Icon name="back" size={18} />{translate("Sign in")}</a>
+    <h1>{translate("Create a customer account")}</h1>
+    <Field label={translate("Full name")}><input required maxLength={80} autoComplete="name" value={draft.name} onChange={e => field('name',e.target.value)} /></Field>
+    <Field label={translate("Mobile number")} hint={translate("Use this number to sign in.")}><input required type="tel" inputMode="tel" autoComplete="tel" placeholder={translate("10-digit mobile number")} value={draft.mobile} onChange={e => field('mobile',e.target.value)} /></Field>
+    <Field label={translate("Email")}><input required type="email" autoComplete="email" value={draft.email} onChange={e => field('email',e.target.value)} /></Field>
+    <Field label={translate("Address")}><textarea required minLength={3} maxLength={300} autoComplete="street-address" value={draft.address} onChange={e => field('address',e.target.value)} /></Field>
     <div className="field-row">
-      <Field label="Password" hint="At least 6 characters"><input required type="password" minLength={6} maxLength={100} autoComplete="new-password" value={draft.password} onChange={e => field('password',e.target.value)} /></Field>
-      <Field label="Repeat password"><input required type="password" autoComplete="new-password" value={draft.repeat} onChange={e => field('repeat',e.target.value)} /></Field>
+      <Field label={translate("Password")} hint={translate("At least 6 characters")}><input required type="password" minLength={6} maxLength={100} autoComplete="new-password" value={draft.password} onChange={e => field('password',e.target.value)} /></Field>
+      <Field label={translate("Repeat password")}><input required type="password" autoComplete="new-password" value={draft.repeat} onChange={e => field('repeat',e.target.value)} /></Field>
     </div>
-    {claimRequired && <Field label="Claim code from the counter" hint="Ask staff for the code that links your previous orders."><input required autoFocus autoComplete="one-time-code" value={draft.claimCode} onChange={e => field('claimCode',e.target.value)} /></Field>}
+    {claimRequired && <Field label={translate("Claim code from the counter")} hint={translate("Ask staff for the code that links your previous orders.")}><input required autoFocus autoComplete="one-time-code" value={draft.claimCode} onChange={e => field('claimCode',e.target.value)} /></Field>}
     {error && <ErrorNote error={error}/>}
-    <Button tone="primary" size="lg" block busy={busy}>Create account</Button>
+    <Button tone="primary" size="lg" block busy={busy}>{translate("Create account")}</Button>
   </form>;
 }
 
@@ -231,23 +234,23 @@ function Claim({ onSignedIn }: { onSignedIn: (user: User) => void }) {
       const r = await submit(() => api<{ ticket: string }>('/auth/claim', { body: { identifier, code } }));
       if (r) { setTicket(r.ticket); setCode(''); }
     } else {
-      if (password !== repeat) return setError('The two passwords do not match.');
+      if (password !== repeat) return setError(translate("The two passwords do not match."));
       const r = await submit(() => api<SignedIn>('/auth/claim/password', { body: { ticket, password } }));
       if (r) onSignedIn(r.user);
     }
   }
   return <form className="auth-card" onSubmit={save}>
-    <a className="auth-back" href="#/">Back to sign in</a>
-    <h1>{ticket ? 'Set your password' : 'Have a claim code?'}</h1>
+    <a className="auth-back" href="#/">{translate("Back to sign in")}</a>
+    <h1>{ticket ? translate("Set your password") : translate("Have a claim code?")}</h1>
     {ticket ? <div className="field-row">
-      <Field label="Password" hint="At least 6 characters"><input type="password" minLength={6} required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></Field>
-      <Field label="Repeat password"><input type="password" required autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} /></Field>
+      <Field label={translate("Password")} hint={translate("At least 6 characters")}><input type="password" minLength={6} required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></Field>
+      <Field label={translate("Repeat password")}><input type="password" required autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} /></Field>
     </div> : <>
-      <Field label="ID card no. or university email"><input required autoComplete="username" value={identifier} onChange={e => setIdentifier(e.target.value)} /></Field>
-      <Field label="Claim code"><input required placeholder="NZVE-6H4H" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value.toUpperCase())} /></Field>
+      <Field label={translate("ID card no. or university email")}><input required autoComplete="username" value={identifier} onChange={e => setIdentifier(e.target.value)} /></Field>
+      <Field label={translate("Claim code")}><input required placeholder="NZVE-6H4H" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value.toUpperCase())} /></Field>
     </>}
     {error && <ErrorNote error={error} />}
-    <Button tone="primary" busy={busy}>{ticket ? 'Save password' : 'Register'}</Button>
+    <Button tone="primary" busy={busy}>{ticket ? translate("Save password") : translate("Register")}</Button>
   </form>;
 }
 
@@ -285,13 +288,13 @@ export function CompleteProfile({ onDone, onSignOut }: { onDone: () => void; onS
     });
   }
   return <div className="forced-wrap"><form className="auth-card" onSubmit={save}>
-    <h1>Complete your profile</h1>
-    {p && !p.mobile && <Field label="Mobile number"><input required type="tel" pattern="[6-9][0-9]{9}" value={mobile} onChange={e => setMobile(e.target.value)} /></Field>}
-    {p && !p.photo && <Field label="Profile photo"><input required type="file" accept="image/*" onChange={e => setPhoto(e.target.files?.[0] ?? null)} /></Field>}
-    {p && info.data?.email_codes && !p.email && <Field label="University email"><input required type="email" value={email} onChange={e => setEmail(e.target.value)} /></Field>}
+    <h1>{translate("Complete your profile")}</h1>
+    {p && !p.mobile && <Field label={translate("Mobile number")}><input required type="tel" pattern="[6-9][0-9]{9}" value={mobile} onChange={e => setMobile(e.target.value)} /></Field>}
+    {p && !p.photo && <Field label={translate("Profile photo")}><input required type="file" accept="image/*" onChange={e => setPhoto(e.target.files?.[0] ?? null)} /></Field>}
+    {p && info.data?.email_codes && !p.email && <Field label={translate("University email")}><input required type="email" value={email} onChange={e => setEmail(e.target.value)} /></Field>}
     {(error || profile.error || info.error) && <ErrorNote error={error || profile.error || info.error || ''} />}
-    <Button tone="primary" busy={busy} disabled={!p || !info.data}>Continue</Button>
-    <Button type="button" onClick={onSignOut}>Sign out</Button>
+    <Button tone="primary" busy={busy} disabled={!p || !info.data}>{translate("Continue")}</Button>
+    <Button type="button" onClick={onSignOut}>{translate("Sign out")}</Button>
   </form></div>;
 }
 
@@ -299,12 +302,12 @@ function Register({ info, onSignedIn }: { info?: Info; onSignedIn: (u: User) => 
   const [f, setF] = useState({ idCardNo: '', name: '', mobile: '', email: '', hostelId: '', roomNo: '', password: '', confirm: '' });
   const [showClaim, setShowClaim] = useState(false);
   const [otp, setOtp] = useState<OtpStart | null>(null);
-  const finish = (r: SignedIn) => { if (r.claimed) toast('Your account is ready. The laundry office already checked your details.'); go(''); onSignedIn(r.user); };
+  const finish = (r: SignedIn) => { if (r.claimed) toast(translate("Your account is ready. The laundry office already checked your details.")); go(''); onSignedIn(r.user); };
   const { busy, error, setError, submit: send } = useFormAction();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (f.password !== f.confirm) return setError('The two passwords do not match.');
+    if (f.password !== f.confirm) return setError(translate("The two passwords do not match."));
     const r = await send(() => api<SignedIn | OtpStart>('/auth/signup', { body: { ...f, selfRegistration: true } }).catch((err: ApiError) => {
       if (err.details?.code === 'CLAIM_CODE') setShowClaim(true);
       throw err;
@@ -317,45 +320,45 @@ function Register({ info, onSignedIn }: { info?: Info; onSignedIn: (u: User) => 
   const noHostels = info && info.hostels.length === 0;
   return (
     <form className="auth-card" onSubmit={submit} noValidate>
-      <a className="auth-back" href="#/"><Icon name="back" size={18} />Sign in</a>
-      <h1>Register</h1>
-      <p className="lede">Fill this once. Then show your ID card at the counter and staff will approve you.</p>
-      {noHostels && <ErrorNote error="Registration opens once the laundry office adds the hostel list. Please check back soon." />}
-      <Field label="ID card no." hint="Exactly as printed on your university ID card">
+      <a className="auth-back" href="#/"><Icon name="back" size={18} />{translate("Sign in")}</a>
+      <h1>{translate("Register")}</h1>
+      <p className="lede">{translate("Fill this once. Then show your ID card at the counter and staff will approve you.")}</p>
+      {noHostels && <ErrorNote error={translate("Registration opens once the laundry office adds the hostel list. Please check back soon.")} />}
+      <Field label={translate("ID card no.")} hint={translate("Exactly as printed on your university ID card")}>
         <input value={f.idCardNo} onChange={set('idCardNo')} autoCapitalize="characters" spellCheck={false} autoComplete="username" required />
       </Field>
-      <Field label="Full name">
+      <Field label={translate("Full name")}>
         <input value={f.name} onChange={set('name')} autoComplete="name" autoCapitalize="words" required />
       </Field>
-      <Field label="Mobile number">
-        <input value={f.mobile} onChange={set('mobile')} inputMode="tel" autoComplete="tel-national" placeholder="10 digits" required />
+      <Field label={translate("Mobile number")}>
+        <input value={f.mobile} onChange={set('mobile')} inputMode="tel" autoComplete="tel-national" placeholder={translate("10 digits")} required />
       </Field>
-      <Field label={info?.email_codes ? 'University email' : 'University email (optional)'} hint={`A code is sent here to confirm it's you${info?.email_domain ? `. Must end with @${info.email_domain.replace(/^@/, '')}` : ''}.`}>
+      <Field label={info?.email_codes ? translate("University email") : translate("University email (optional)")} hint={translate("A code is sent here to confirm it's you{value1}.", { value1: info?.email_domain ? `. Must end with @${info.email_domain.replace(/^@/, '')}` : '' })}>
         <input type="email" value={f.email} onChange={set('email')} inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
-          placeholder={info?.email_domain ? `name@${info.email_domain.replace(/^@/, '')}` : 'name@university.edu'} />
+          placeholder={info?.email_domain ? translate("name@{value1}", { value1: info.email_domain.replace(/^@/, '') }) : translate("name@university.edu")} />
       </Field>
       <div className="field-row">
-        <Field label="Hostel">
+        <Field label={translate("Hostel")}>
           <select value={f.hostelId} onChange={set('hostelId')} required>
-            <option value="">Choose</option>
+            <option value="">{translate("Choose")}</option>
             {info?.hostels.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
           </select>
         </Field>
-        <Field label="Room no.">
+        <Field label={translate("Room no.")}>
           <input value={f.roomNo} onChange={set('roomNo')} autoCapitalize="characters" required />
         </Field>
       </div>
-      {showClaim && <a href="#/claim">Have a claim code?</a>}
+      {showClaim && <a href="#/claim">{translate("Have a claim code?")}</a>}
       <div className="field-row">
-        <Field label="Password" hint="At least 6 characters">
+        <Field label={translate("Password")} hint={translate("At least 6 characters")}>
           <input type="password" value={f.password} onChange={set('password')} autoComplete="new-password" required />
         </Field>
-        <Field label="Repeat password">
+        <Field label={translate("Repeat password")}>
           <input type="password" value={f.confirm} onChange={set('confirm')} autoComplete="new-password" required />
         </Field>
       </div>
       {error && <ErrorNote error={error} />}
-      <Button tone="primary" size="lg" block busy={busy} disabled={!!noHostels}>Register</Button>
+      <Button tone="primary" size="lg" block busy={busy} disabled={!!noHostels}>{translate("Register")}</Button>
     </form>
   );
 }
@@ -368,10 +371,10 @@ function ServerLine({ onChanged, highlight }: { onChanged: () => void; highlight
     <>
       <p className={`server-line${highlight ? ' bad' : ''}`}>
         <Icon name="database" size={16} />
-        <span>Laundry server: <b>{host}</b></span>
-        <button type="button" className="link-btn" onClick={() => setOpen(true)}>Change</button>
+        <span>{translate("Laundry server:")}{" "}<b>{host}</b></span>
+        <button type="button" className="link-btn" onClick={() => setOpen(true)}>{translate("Change")}</button>
       </p>
-      {open && <Sheet title="Laundry server" onClose={() => setOpen(false)} size="sm"><ServerForm onSaved={() => { setOpen(false); onChanged(); }} /></Sheet>}
+      {open && <Sheet title={translate("Laundry server")} onClose={() => setOpen(false)} size="sm"><ServerForm onSaved={() => { setOpen(false); onChanged(); }} /></Sheet>}
     </>
   );
 }
@@ -381,17 +384,17 @@ function ServerForm({ onSaved }: { onSaved: () => void }) {
   const { busy, error, submit } = useFormAction();
   const save = async (value = url) => {
     const ok = await submit(async () => { const base = await probeServer(value); await setServer(base); return base; });
-    if (ok) { toast(`Connected to ${ok.replace(/^https?:\/\//, '')}`); onSaved(); }
+    if (ok) { toast(translate("Connected to {value1}", { value1: ok.replace(/^https?:\/\//, '') })); onSaved(); }
   };
   return (
     <form className="stack" onSubmit={e => { e.preventDefault(); void save(); }}>
-      <p className="muted">Ask the laundry office for this address. Changing it signs you out on this phone.</p>
-      <Field label="Server address" hint="For example laundry.youruniversity.edu">
+      <p className="muted">{translate("Ask the laundry office for this address. Changing it signs you out on this phone.")}</p>
+      <Field label={translate("Server address")} hint={translate("For example laundry.youruniversity.edu")}>
         <input value={url} onChange={e => setUrl(e.target.value)} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       </Field>
       {error && <ErrorNote error={error} />}
-      <Button tone="primary" block busy={busy}>Test and save</Button>
-      {builtInServer() && builtInServer() !== serverAddress() && <Button type="button" tone="plain" block onClick={() => { setUrl(builtInServer()); void save(builtInServer()); }}>Use the original address</Button>}
+      <Button tone="primary" block busy={busy}>{translate("Test and save")}</Button>
+      {builtInServer() && builtInServer() !== serverAddress() && <Button type="button" tone="plain" block onClick={() => { setUrl(builtInServer()); void save(builtInServer()); }}>{translate("Use the original address")}</Button>}
     </form>
   );
 }
@@ -402,7 +405,7 @@ export function ChangePassword({ user, onDone, forced, onSignOut }: { user: User
   const min = user.role === 'STUDENT' ? 6 : 8;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (f.next !== f.confirm) return setError('The new passwords do not match.');
+    if (f.next !== f.confirm) return setError(translate("The new passwords do not match."));
     const r = await send(() => api<{ user: User }>('/auth/password', { body: { current: f.current, next: f.next } }), 'Password changed');
     if (r) onDone(r.user);
   };
@@ -410,21 +413,21 @@ export function ChangePassword({ user, onDone, forced, onSignOut }: { user: User
     <form className={forced ? 'auth-card forced' : 'stack'} onSubmit={submit} noValidate>
       {forced && <>
         <Brand />
-        <h1>Set your own password</h1>
-        <p className="lede">You signed in with a temporary password. Choose a new one to continue.</p>
+        <h1>{translate("Set your own password")}</h1>
+        <p className="lede">{translate("You signed in with a temporary password. Choose a new one to continue.")}</p>
       </>}
-      <Field label={forced ? 'Temporary password' : 'Current password'}>
+      <Field label={forced ? translate("Temporary password") : translate("Current password")}>
         <input type="password" value={f.current} onChange={e => setF({ ...f, current: e.target.value })} autoComplete="current-password" required />
       </Field>
-      <Field label="New password" hint={`At least ${min} characters`}>
+      <Field label={translate("New password")} hint={translate("At least {value1} characters", { value1: min })}>
         <input type="password" value={f.next} onChange={e => setF({ ...f, next: e.target.value })} autoComplete="new-password" required />
       </Field>
-      <Field label="Repeat new password">
+      <Field label={translate("Repeat new password")}>
         <input type="password" value={f.confirm} onChange={e => setF({ ...f, confirm: e.target.value })} autoComplete="new-password" required />
       </Field>
       {error && <ErrorNote error={error} />}
-      <Button tone="primary" size={forced ? 'lg' : 'md'} block={forced} busy={busy}>Save new password</Button>
-      {forced && onSignOut && <button type="button" className="link-btn" onClick={onSignOut}>Sign out</button>}
+      <Button tone="primary" size={forced ? 'lg' : 'md'} block={forced} busy={busy}>{translate("Save new password")}</Button>
+      {forced && onSignOut && <button type="button" className="link-btn" onClick={onSignOut}>{translate("Sign out")}</button>}
     </form>
   );
 }
