@@ -51,7 +51,10 @@ if (release && !process.env.EJ_KEYSTORE) fail('Release builds need EJ_KEYSTORE a
 if (release && !exists(process.env.EJ_KEYSTORE)) fail(`Keystore not found: ${process.env.EJ_KEYSTORE}`);
 
 const env = { ...process.env, JAVA_HOME: javaHome, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk, ...(gradleHome ? { GRADLE_USER_HOME: gradleHome } : {}) };
-env.PATH = `${path.join(javaHome, 'bin')}${path.delimiter}${env.PATH}`;
+// `npm run` can launch Node through a PowerShell shim whose directory is not
+// present in the child process PATH. Keep the running Node installation on
+// PATH so the Vite command is available consistently on Windows.
+env.PATH = `${path.join(javaHome, 'bin')}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${env.PATH}`;
 
 console.log(`Java:   ${javaHome}\nSDK:    ${sdk}\nGradle: ${gradleHome ?? '(default ~/.gradle)'}\nBuild:  ${release ? 'release (signed)' : 'debug'}\n`);
 
