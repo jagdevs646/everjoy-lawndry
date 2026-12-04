@@ -377,7 +377,7 @@ label.btn { cursor: pointer; }
 .code-ask .live-dot { display: inline-flex; }
 
 /* A native select stays accessible and works offline in both app WebViews. */
-.language-picker { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: .875rem; font-weight: 650; }
+.language-picker { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; color: var(--ink-2); font-size: .875rem; font-weight: 650; }
 .language-picker select {
   min-height: 44px; max-width: 100%; padding: 5px 10px;
   border: 1px solid var(--line); border-radius: var(--radius-sm);
@@ -388,10 +388,16 @@ label.btn { cursor: pointer; }
 @media (min-width: 900px) {
   .public-language { position: absolute; inset-block-start: 18px; inset-inline-end: 24px; width: auto; }
 }
-html[lang="hi"] body { font-family: var(--font), 'Noto Sans Devanagari Variable', system-ui, sans-serif; }
-html[lang="hi"] h1, html[lang="hi"] h2, html[lang="hi"] h3 {
-  font-family: var(--font-display), 'Noto Sans Devanagari Variable', system-ui, sans-serif;
+html[lang]:not([lang="en"]) body { font-family: var(--language-font, system-ui), var(--font), sans-serif; }
+html[lang]:not([lang="en"]) :is(h1, h2, h3) {
+  font-family: var(--language-font, system-ui), var(--font-display), sans-serif;
   line-height: 1.32;
 }
-.language-picker [lang="hi"] { font-family: 'Noto Sans Devanagari Variable', system-ui, sans-serif; }
-html[lang="hi"] .btn { white-space: normal; }
+html[lang]:not([lang="en"]) .btn { white-space: normal; }
+html[lang]:not([lang="en"]) .pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+html[lang]:not([lang="en"]) :is(.auth-card, .language-picker) { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  html[lang]:not([lang="en"]) :is(.ad-tabs, .sf-tabs, .st-tabs) :is(a, button) {
+    min-width: 0; padding-inline: 2px; text-align: center; overflow-wrap: anywhere;
+  }
+}

@@ -221,13 +221,13 @@ function OverviewPage({ place, onPassword, version }: { place: Place; onPassword
   const o = d.data;
   const setupLeft = place.id > 0 && place.kind === 'CAMPUS' ? o.setup.filter(s => !s.done) : [];
   const items: { key: keyof Overview['open']; n: number; text: string; to: string; icon: IconName; tone?: string }[] = [
-    { key: 'pending_students', n: o.open.pending_students, text: `${plural(o.open.pending_students, 'student')} waiting for approval`, to: 'students?status=PENDING', icon: 'card' },
-    { key: 'late', n: o.open.late, text: `${plural(o.open.late, 'order')} past the promised time`, to: 'register?status=LATE&from=', icon: 'clock', tone: 'bad' },
-    { key: 'uncollected', n: o.open.uncollected, text: `${plural(o.open.uncollected, 'order')} ready for over 3 days, not collected`, to: 'register?status=AGED_READY&from=', icon: 'shirt' },
-    { key: 'complaints', n: o.open.complaints, text: `${plural(o.open.complaints, 'complaint')} open`, to: 'complaints', icon: 'help', tone: 'bad' },
-    { key: 'disputed', n: o.open.disputed ?? 0, text: `${plural(o.open.disputed ?? 0, 'drop-off')} disputed`, to: 'register?status=DISPUTED&from=', icon: 'alert', tone: 'bad' },
-    { key: 'unsigned', n: o.open.unsigned ?? 0, text: `${plural(o.open.unsigned ?? 0, 'drop-off')} awaiting confirmation for over 12 hours`, to: 'register?status=AGED_UNSIGNED&from=', icon: 'edit' },
-    { key: 'dues', n: o.open.dues, text: `${rupees(o.open.dues)} still to be collected`, to: 'register?payment=DUE&from=', icon: 'rupee' },
+    { key: 'pending_students', n: o.open.pending_students, text: translate('{count} waiting for approval', { count: plural(o.open.pending_students, 'student') }), to: 'students?status=PENDING', icon: 'card' },
+    { key: 'late', n: o.open.late, text: translate('{count} past the promised time', { count: plural(o.open.late, 'order') }), to: 'register?status=LATE&from=', icon: 'clock', tone: 'bad' },
+    { key: 'uncollected', n: o.open.uncollected, text: translate('{count} ready for over 3 days, not collected', { count: plural(o.open.uncollected, 'order') }), to: 'register?status=AGED_READY&from=', icon: 'shirt' },
+    { key: 'complaints', n: o.open.complaints, text: translate('{count} open', { count: plural(o.open.complaints, 'complaint') }), to: 'complaints', icon: 'help', tone: 'bad' },
+    { key: 'disputed', n: o.open.disputed ?? 0, text: translate('{count} disputed', { count: plural(o.open.disputed ?? 0, 'drop-off') }), to: 'register?status=DISPUTED&from=', icon: 'alert', tone: 'bad' },
+    { key: 'unsigned', n: o.open.unsigned ?? 0, text: translate('{count} awaiting confirmation for over 12 hours', { count: plural(o.open.unsigned ?? 0, 'drop-off') }), to: 'register?status=AGED_UNSIGNED&from=', icon: 'edit' },
+    { key: 'dues', n: o.open.dues, text: translate('{amount} still to be collected', { amount: rupees(o.open.dues) }), to: 'register?payment=DUE&from=', icon: 'rupee' },
   ];
   const attention = items.filter(a => a.n > 0);
 

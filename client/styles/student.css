@@ -29,11 +29,11 @@ html[data-theme='student'], html[data-theme='public'] {
 }
 
 /* ----------------------------------------------------------- public */
-.public { min-height: 100vh; display: grid; }
+.public { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); }
 .public-art { display: none; }
-.public-main { display: grid; align-content: start; justify-items: center; padding: 28px 18px 48px; gap: 22px; }
+.public-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; padding: 28px 18px 48px; gap: 22px; }
 .public-brand-mobile { width: 100%; max-width: 440px; }
-.auth-card { width: 100%; max-width: 440px; display: grid; gap: 16px; background: var(--surface); padding: 28px 22px; border-radius: var(--radius-lg); box-shadow: 0 1px 0 var(--line), 0 18px 40px -24px rgba(27, 42, 74, .35); }
+.auth-card { width: 100%; max-width: 440px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; background: var(--surface); padding: 28px 22px; border-radius: var(--radius-lg); box-shadow: 0 1px 0 var(--line), 0 18px 40px -24px rgba(27, 42, 74, .35); }
 .auth-card h1 { font-size: 2rem; font-weight: 800; letter-spacing: -.02em; }
 .auth-card .lede { color: var(--ink-2); margin-top: -8px; }
 .auth-alt { text-align: center; }
@@ -44,7 +44,7 @@ html[data-theme='student'], html[data-theme='public'] {
 .auth-card.forced { gap: 14px; }
 
 @media (min-width: 900px) {
-  .public { grid-template-columns: 1.05fr 1fr; }
+  .public { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
   .public-art { display: grid; grid-template-rows: auto 1fr auto; gap: 24px; padding: 44px 56px; color: #fff; overflow: hidden;
     background: linear-gradient(180deg, #08162770, transparent 35%, transparent 70%, #0816279c),
       var(--ink) url('../../assets/sign-in-linen.webp') center / cover no-repeat; }

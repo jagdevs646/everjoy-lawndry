@@ -1,5 +1,5 @@
 import { currentLanguage, initializeLanguage, languages, setLanguage, subscribeLanguage, translate } from './i18n';
-import '@fontsource-variable/noto-sans-devanagari/index.css';
+import './styles/language-fonts.css';
 import './styles/docs-language.css';
 
 // The download page and printed guides are static HTML. Keep their content and links

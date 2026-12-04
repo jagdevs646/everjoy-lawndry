@@ -11,7 +11,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/bricolage-grotesque/opsz.css';
 import '@fontsource-variable/figtree/index.css';
 import '@fontsource-variable/public-sans/index.css';
-import '@fontsource-variable/noto-sans-devanagari/index.css';
+import './styles/language-fonts.css';
 import './styles/base.css';
 import './styles/student.css';
 import './styles/staff.css';

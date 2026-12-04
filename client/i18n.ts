@@ -11,6 +11,10 @@ type LanguageDefinition = {
 export const languages = {
   en: { name: 'English', locale: 'en-IN', direction: 'ltr' },
   hi: { name: 'हिन्दी', locale: 'hi-IN', direction: 'ltr', load: () => import('./locales/hi.json').then(module => module.default) },
+  kn: { name: 'ಕನ್ನಡ', locale: 'kn-IN', direction: 'ltr', load: () => import('./locales/kn.json').then(module => module.default) },
+  te: { name: 'తెలుగు', locale: 'te-IN', direction: 'ltr', load: () => import('./locales/te.json').then(module => module.default) },
+  mr: { name: 'मराठी', locale: 'mr-IN', direction: 'ltr', load: () => import('./locales/mr.json').then(module => module.default) },
+  ta: { name: 'தமிழ்', locale: 'ta-IN', direction: 'ltr', load: () => import('./locales/ta.json').then(module => module.default) },
 } satisfies Record<string, LanguageDefinition>;
 export type Language = keyof typeof languages;
 
