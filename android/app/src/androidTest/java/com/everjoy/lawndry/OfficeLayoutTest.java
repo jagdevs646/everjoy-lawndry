@@ -39,15 +39,22 @@ public class OfficeLayoutTest {
             waitFor(activity, "!!document.querySelector('.language-picker select')");
             assertTrue("Language picker should meet the minimum tap target",
                 Double.parseDouble(evaluate(activity, "document.querySelector('.language-picker select').getBoundingClientRect().height")) >= 44);
-            evaluate(activity, "(() => {const picker=document.querySelector('.language-picker select');" +
-                "picker.value='hi';picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
-            waitFor(activity, "document.documentElement.lang==='hi' && document.querySelector('h1')?.textContent==='साइन इन करें'");
-            assertEquals("Hindi sign-in should fit the WebView", "true",
-                evaluate(activity, "document.documentElement.scrollWidth<=innerWidth"));
-            evaluate(activity, "(() => {const picker=document.querySelector('.language-picker select');" +
-                "picker.value='en';picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
-            waitFor(activity, "document.documentElement.lang==='en' && document.querySelector('h1')?.textContent==='Sign in'");
-            Log.i("EverjoyLayout", "The bundled Hindi catalog loaded and language switching fit the Android sign-in.");
+            for (String[] language : new String[][] {
+                {"hi", "साइन इन करें"},
+                {"kn", "ಸೈನ್ ಇನ್ ಮಾಡಿ"},
+                {"te", "సైన్ ఇన్ చేయండి"},
+                {"mr", "साइन इन करा"},
+                {"ta", "உள்நுழையுங்கள்"},
+                {"en", "Sign in"}
+            }) {
+                evaluate(activity, "(() => {const picker=document.querySelector('.language-picker select');" +
+                    "picker.value='" + language[0] + "';picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
+                waitFor(activity, "document.documentElement.lang==='" + language[0] +
+                    "' && document.querySelector('h1')?.textContent==='" + language[1] + "'");
+                assertEquals(language[0] + " sign-in should fit the WebView", "true",
+                    evaluate(activity, "document.documentElement.scrollWidth<=innerWidth"));
+                Log.i("EverjoyLayout", "Bundled sign-in language verified: " + language[0]);
+            }
             assertEquals("Tag illustration should stay off the phone form", "true",
                 evaluate(activity, "innerWidth >= 900 || document.querySelector('.demo-tag').getBoundingClientRect().width === 0"));
             double tagDensity = Double.parseDouble(evaluate(activity, "devicePixelRatio"));
