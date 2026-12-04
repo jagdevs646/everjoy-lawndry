@@ -1,3 +1,4 @@
+import { translate, uiLocale } from './i18n';
 /**
  * Spreadsheet-style frame for the office tables (Register, Students, Staff, Activity log):
  * a page of rows (100 by default, any number up to 1,000), page buttons, columns you can drag
@@ -41,10 +42,9 @@ function SizeBox({ value, onChange }: { value: number; onChange: (n: number) => 
     if (n !== value) onChange(n);
   };
   return (
-    <label className="grid-size">Rows per page
-      <input type="number" inputMode="numeric" min={MIN_SIZE} max={MAX_SIZE} step={10} value={text}
+    <label className="grid-size">{translate("Rows per page")}<input type="number" inputMode="numeric" min={MIN_SIZE} max={MAX_SIZE} step={10} value={text}
         onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }}
-        aria-label="Rows per page" />
+        aria-label={translate("Rows per page")} />
     </label>
   );
 }
@@ -57,10 +57,10 @@ function Pager({ grid, total }: { grid: Grid; total: number }) {
   useEffect(() => { if (grid.page > 0 && grid.page >= pages) grid.setPage(pages - 1); }, [pages]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="grid-pager">
-      <span className="grid-count">{total ? <>{first.toLocaleString('en-IN')}–{last.toLocaleString('en-IN')} of <b>{total.toLocaleString('en-IN')}</b></> : 'Nothing to show'}</span>
-      <Button size="sm" tone="plain" icon="back" disabled={grid.page === 0} onClick={() => grid.setPage(grid.page - 1)} aria-label="Previous page">Prev</Button>
-      <span className="small">Page {grid.page + 1} of {pages}</span>
-      <Button size="sm" tone="plain" disabled={grid.page + 1 >= pages} onClick={() => grid.setPage(grid.page + 1)} aria-label="Next page">Next <Icon name="next" size={16} /></Button>
+      <span className="grid-count">{total ? <>{first.toLocaleString(uiLocale())}–{last.toLocaleString(uiLocale())}{" "}{translate("of")}{" "}<b>{total.toLocaleString(uiLocale())}</b></> : translate("Nothing to show")}</span>
+      <Button size="sm" tone="plain" icon="back" disabled={grid.page === 0} onClick={() => grid.setPage(grid.page - 1)} aria-label={translate("Previous page")}>{translate("Prev")}</Button>
+      <span className="small">{translate("Page")}{" "}{grid.page + 1}{" "}{translate("of")}{" "}{pages}</span>
+      <Button size="sm" tone="plain" disabled={grid.page + 1 >= pages} onClick={() => grid.setPage(grid.page + 1)} aria-label={translate("Next page")}>{translate("Next")}{" "}<Icon name="next" size={16} /></Button>
     </div>
   );
 }
@@ -149,17 +149,16 @@ export function GridFrame({ grid, total, shown, children, extra }: { grid: Grid;
   const hasWidths = Object.keys(prefs.widths).length > 0;
   return (
     <div className="grid-frame">
-      <div className="grid-tools" role="toolbar" aria-label="Table view">
+      <div className="grid-tools" role="toolbar" aria-label={translate("Table view")}>
         <Pager grid={grid} total={total} />
         <div className="grid-view">
           <SizeBox value={prefs.size} onChange={size => { setPrefs({ size }); grid.setPage(0); }} />
-          <label className="grid-select">Row height
-            <select value={prefs.height} onChange={e => setPrefs({ height: e.target.value as RowHeight })}>
-              <option value="compact">Compact</option><option value="normal">Normal</option><option value="tall">Tall</option>
+          <label className="grid-select">{translate("Row height")}<select value={prefs.height} onChange={e => setPrefs({ height: e.target.value as RowHeight })}>
+              <option value="compact">{translate("Compact")}</option><option value="normal">{translate("Normal")}</option><option value="tall">{translate("Tall")}</option>
             </select>
           </label>
-          <label className="check-line grid-wrap-toggle"><input type="checkbox" checked={prefs.wrap} onChange={e => setPrefs({ wrap: e.target.checked })} />Wrap text</label>
-          {hasWidths && <Button size="sm" tone="plain" onClick={() => setPrefs({ widths: {} })}>Reset column widths</Button>}
+          <label className="check-line grid-wrap-toggle"><input type="checkbox" checked={prefs.wrap} onChange={e => setPrefs({ wrap: e.target.checked })} />{translate("Wrap text")}</label>
+          {hasWidths && <Button size="sm" tone="plain" onClick={() => setPrefs({ widths: {} })}>{translate("Reset column widths")}</Button>}
           {extra}
         </div>
       </div>

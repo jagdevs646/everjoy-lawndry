@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import { CustomerClaimButton } from './customer-claim';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError, Order, Service } from './api';
@@ -20,11 +21,11 @@ function ContactFields({contact,change,locked=false,lockMobile=false}:{
   contact:Contact; change:(c:Contact)=>void; locked?:boolean; lockMobile?:boolean;
 }) {
   return <div className="stack">
-    <Field label="Mobile"><input type="tel" inputMode="numeric" pattern="[0-9]{10}" autoComplete="off" required readOnly={lockMobile} value={contact.mobile}
+    <Field label={translate("Mobile")}><input type="tel" inputMode="numeric" pattern="[0-9]{10}" autoComplete="off" required readOnly={lockMobile} value={contact.mobile}
       onChange={e=>change({...contact,mobile:mobileDigits(e.target.value)})}/></Field>
-    <Field label="Name"><input required minLength={2} maxLength={80} autoCapitalize="words" readOnly={locked} value={contact.name}
+    <Field label={translate("Name")}><input required minLength={2} maxLength={80} autoCapitalize="words" readOnly={locked} value={contact.name}
       onChange={e=>change({...contact,name:e.target.value})}/></Field>
-    <Field label="Address"><textarea required minLength={2} maxLength={300} readOnly={locked} value={contact.address}
+    <Field label={translate("Address")}><textarea required minLength={2} maxLength={300} readOnly={locked} value={contact.address}
       onChange={e=>change({...contact,address:e.target.value})}/></Field>
   </div>;
 }
@@ -37,7 +38,7 @@ function Matches({query,account,onPick}:{query:string;account?:Customer['account
   return rows.length ? <ul className="suggest retail-matches">{rows.map(c=><li key={c.user_id}>
     <button type="button" onClick={()=>onPick(c)}><b>{c.name}</b><span>{c.mobile} · {plural(c.orders,'order')}</span>
       {c.address && <small>{c.address}</small>}</button></li>)}</ul>
-    : <p className="muted">{query?'No matching customers.':'No customers yet.'}</p>;
+    : <p className="muted">{query?translate("No matching customers."):translate("No customers yet.")}</p>;
 }
 
 function FindCustomer({account,onPick,onNew}:{account?:Customer['account_type'];onPick:(c:Customer)=>void;onNew?:(mobile:string)=>void}) {
@@ -45,8 +46,8 @@ function FindCustomer({account,onPick,onNew}:{account?:Customer['account_type'];
   const [search,setSearch]=useState('');
   useEffect(()=>{const timer=setTimeout(()=>setSearch(query.trim()),180);return ()=>clearTimeout(timer);},[query]);
   return <div className="stack">
-    <Field label="Search by name or mobile"><input type="search" value={query} autoComplete="off" onChange={e=>setQuery(e.target.value)}/></Field>
-    {onNew && <Button type="button" icon="plus" onClick={()=>onNew(/^\d{10}$/.test(query.trim())?query.trim():'')}>New customer</Button>}
+    <Field label={translate("Search by name or mobile")}><input type="search" value={query} autoComplete="off" onChange={e=>setQuery(e.target.value)}/></Field>
+    {onNew && <Button type="button" icon="plus" onClick={()=>onNew(/^\d{10}$/.test(query.trim())?query.trim():'')}>{translate("New customer")}</Button>}
     {search===query.trim() && <Matches key={search} query={search} account={account} onPick={onPick}/>}
   </div>;
 }
@@ -73,7 +74,7 @@ export function CustomersList({openOrder,showHeading=true}:{openOrder:(id:number
   const [adding,setAdding]=useState<string|null>(null);
   const [version,setVersion]=useState(0);
   return <section className="stack retail-directory">
-    {showHeading && <h1>Customers</h1>}
+    {showHeading && <h1>{translate("Customers")}</h1>}
     <FindCustomer key={version} onPick={setSelected} onNew={setAdding}/>
     {adding!==null && <NewCustomer mobile={adding} close={()=>setAdding(null)} done={c=>{setAdding(null);setSelected(c);setVersion(v=>v+1);}}/>}
     {selected && <CustomerProfile key={selected.user_id} selected={selected} close={()=>setSelected(null)} openOrder={id=>{setSelected(null);openOrder(id);}}/>}
@@ -88,15 +89,15 @@ function NewCustomer({mobile,close,done}:{mobile:string;close:()=>void;done:(c:C
     e.preventDefault();
     if(match?.customer) {done(match.customer);return;}
     if(!validContact(contact) || !match || match.error) return;
-    const c=await submit(()=>api<Customer>('/ops/customers',{body:contact}),'Customer added');
+    const c=await submit(()=>api<Customer>('/ops/customers',{body:contact}),translate("Customer added"));
     if(c) done(c);
   }
-  return <Sheet title="New customer" onClose={close}><form className="stack" onSubmit={save}>
-    {match?.customer ? <><p>{match.customer.name} already uses {contact.mobile}.</p><Button tone="primary">Open customer</Button></> : <>
+  return <Sheet title={translate("New customer")} onClose={close}><form className="stack" onSubmit={save}>
+    {match?.customer ? <><p>{match.customer.name}{" "}{translate("already uses")}{" "}{contact.mobile}.</p><Button tone="primary">{translate("Open customer")}</Button></> : <>
       <ContactFields contact={contact} change={setContact}/>
       {match?.error && <ErrorNote error={match.error} retry={retry}/>}
       {error && <ErrorNote error={error}/>}
-      <Button tone="primary" busy={busy} disabled={!validContact(contact) || !match || !!match.error}>Add customer</Button></>}
+      <Button tone="primary" busy={busy} disabled={!validContact(contact) || !match || !!match.error}>{translate("Add customer")}</Button></>}
   </form></Sheet>;
 }
 
@@ -105,19 +106,19 @@ function CustomerProfile({selected,close,openOrder}:{selected:Customer;close:()=
   const history=useLoad(()=>api<{rows:Order[];total:number}>(`/ops/orders?customerId=${selected.user_id}&limit=20&offset=${20*page}`),[page]);
   return <Sheet title={selected.name} onClose={close}><div className="stack">
     <dl className="facts">
-      <div><dt>Mobile</dt><dd><a href={'tel:'+selected.mobile}>{selected.mobile}</a></dd></div>
-      <div><dt>Address</dt><dd>{selected.address || 'No address on file'}</dd></div>
-      <div><dt>Account</dt><dd>{selected.account_type==='CUSTOMER'?'Registered customer':'Unregistered customer'}</dd></div>
+      <div><dt>{translate("Mobile")}</dt><dd><a href={'tel:'+selected.mobile}>{selected.mobile}</a></dd></div>
+      <div><dt>{translate("Address")}</dt><dd>{selected.address || translate("No address on file")}</dd></div>
+      <div><dt>{translate("Account")}</dt><dd>{selected.account_type==='CUSTOMER'?translate("Registered customer"):translate("Unregistered customer")}</dd></div>
     </dl>
-    <h2>Order history</h2>
+    <h2>{translate("Order history")}</h2>
     {selected.account_type==='GUEST' && <CustomerClaimButton key={selected.user_id} id={selected.user_id}/>}
     {!history.data ? history.error ? <ErrorNote error={history.error} retry={history.reload}/> : <Loading/> :
       history.data.rows.length ? <ul className="suggest">{history.data.rows.map(o=><li key={o.id}><button onClick={()=>openOrder(o.id)}>
         <b>{o.order_no}</b><span>{when(o.received_at,'date')} · {rupees(o.amount)}</span><StatusPill status={o.status}/></button></li>)}</ul>
-      : <p>No orders yet.</p>}
+      : <p>{translate("No orders yet.")}</p>}
     {history.data && history.data.total>20 && <div className="btn-pair">
-      <Button disabled={!page} onClick={()=>setPage(p=>p-1)}>Previous</Button>
-      <Button disabled={(page+1)*20>=history.data.total} onClick={()=>setPage(p=>p+1)}>Next</Button>
+      <Button disabled={!page} onClick={()=>setPage(p=>p-1)}>{translate("Previous")}</Button>
+      <Button disabled={(page+1)*20>=history.data.total} onClick={()=>setPage(p=>p+1)}>{translate("Next")}</Button>
     </div>}
   </div></Sheet>;
 }
@@ -130,14 +131,14 @@ export function RetailCounter({settings,services,onCreated}:{settings:OpsSetting
     setAccount(type);
   };
   return <div className="sf-page">
-    <div className="row-between"><h1>New order</h1>{customer && <Button size="sm" onClick={()=>setCustomer(null)}>Change customer</Button>}</div>
-    <div className="retail-choices" role="group" aria-label="Customer type">
-      <Button size="lg" icon="users" tone={account==='CUSTOMER'?'primary':'quiet'} aria-pressed={account==='CUSTOMER'} onClick={()=>chooseAccount('CUSTOMER')}>Registered customer</Button>
-      <Button size="lg" icon="plus" tone={account==='GUEST'?'primary':'quiet'} aria-pressed={account==='GUEST'} onClick={()=>chooseAccount('GUEST')}>Unregistered customer</Button>
+    <div className="row-between"><h1>{translate("New order")}</h1>{customer && <Button size="sm" onClick={()=>setCustomer(null)}>{translate("Change customer")}</Button>}</div>
+    <div className="retail-choices" role="group" aria-label={translate("Customer type")}>
+      <Button size="lg" icon="users" tone={account==='CUSTOMER'?'primary':'quiet'} aria-pressed={account==='CUSTOMER'} onClick={()=>chooseAccount('CUSTOMER')}>{translate("Registered customer")}</Button>
+      <Button size="lg" icon="plus" tone={account==='GUEST'?'primary':'quiet'} aria-pressed={account==='GUEST'} onClick={()=>chooseAccount('GUEST')}>{translate("Unregistered customer")}</Button>
     </div>
     {account==='CUSTOMER' && !customer && <FindCustomer account="CUSTOMER" onPick={setCustomer}/>}
     {(account==='GUEST' || customer) && <div className="stack">
-      {account==='GUEST' && !customer && <details><summary>Find a returning customer</summary><FindCustomer account="GUEST" onPick={setCustomer}/></details>}
+      {account==='GUEST' && !customer && <details><summary>{translate("Find a returning customer")}</summary><FindCustomer account="GUEST" onPick={setCustomer}/></details>}
       <RetailOrderForm key={customer?.user_id || 'new'} settings={settings} services={services} customer={customer} onCreated={onCreated}/>
     </div>}
   </div>;
@@ -198,7 +199,7 @@ function RetailOrderForm({settings,services,customer,onCreated}:{settings:OpsSet
       if(order) onCreated(order);
     } finally {pending.current=false;}
   }
-  if(!services.length) return <Empty title="No services available" icon="washer">Add an active service in Rules &amp; pricing.</Empty>;
+  if(!services.length) return <Empty title={translate("No services available")} icon="washer">{translate("Add an active service in Rules & pricing.")}</Empty>;
   return <form className="retail-order" onSubmit={save}>
     <fieldset className="retail-form stack" disabled={busy}>
       <ContactFields contact={contact} change={next=>{
@@ -207,20 +208,20 @@ function RetailOrderForm({settings,services,customer,onCreated}:{settings:OpsSet
           setPrefilled('');
         } else setContact(next);
       }} locked={registered} lockMobile={!!customer}/>
-      {matched && !customer && <p>{registered?'Registered customer':'Returning customer'} · {matched.name}</p>}
+      {matched && !customer && <p>{registered?translate("Registered customer"):translate("Returning customer")} · {matched.name}</p>}
       {lookup?.error && <ErrorNote error={lookup.error} retry={retry}/>}
       <InvoiceItems services={services} items={items} onChange={setItems}
         basket={<DefaultBasketCard value={tag} onChange={setTag} required={settings.card_required} />}/>
       {settings.express_enabled && <Switch label={'Express · '+rupees(settings.express_fee)} checked={express} onChange={setExpress}/>}
-      <Field label="Note (optional)"><input value={note} maxLength={200} onChange={e=>setNote(e.target.value)}/></Field>
+      <Field label={translate("Note (optional)")}><input value={note} maxLength={200} onChange={e=>setNote(e.target.value)}/></Field>
     </fieldset>
-    <aside className="retail-bill stack" aria-label="Invoice and payment">
+    <aside className="retail-bill stack" aria-label={translate("Invoice and payment")}>
       <InvoiceSummary quote={validPrice?.quote ?? null}/>
       {(validPrice?.error || error) && <ErrorNote error={validPrice?.error || error}/>}
-      <Segmented label="Payment mode" value={paymentMode} onChange={setPaymentMode} options={[{value:'CASH',label:'Cash'},{value:'UPI',label:'UPI'}]}/>
+      <Segmented label={translate("Payment mode")} value={paymentMode} onChange={setPaymentMode} options={[{value:'CASH',label:'Cash'},{value:'UPI',label:'UPI'}]}/>
       {paymentMode==='UPI' && validPrice?.quote && <UpiQr amount={validPrice.quote.amount} note="Laundry invoice" size={156}/>}
-      <Switch label="Payment received now" checked={paidNow} onChange={setPaidNow}/>
-      <Button type="submit" tone="primary" busy={busy} disabled={!validPrice?.quote}>Take order</Button>
+      <Switch label={translate("Payment received now")} checked={paidNow} onChange={setPaidNow}/>
+      <Button type="submit" tone="primary" busy={busy} disabled={!validPrice?.quote}>{translate("Take order")}</Button>
     </aside>
   </form>;
 }

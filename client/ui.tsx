@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import { upiIdFromText } from '../shared/upi';
 import { selectedWorkspace, sessionGeneration } from './platform';
 import { ButtonHTMLAttributes, ReactNode, Ref, useEffect, useId, useRef, useState } from 'react';
@@ -97,18 +98,18 @@ export function Stepper({ value, onChange, min = 0, max = 999, step = 1, label, 
   const set = (v: number) => onChange(String(Math.min(max, Math.max(min, Number(v.toFixed(decimals))))));
   return (
     <div className="stepper">
-      <button type="button" onClick={() => set(n - step)} aria-label={`Less ${label}`} disabled={n <= min}><Icon name="minus" /></button>
+      <button type="button" onClick={() => set(n - step)} aria-label={translate("Less {value1}", { value1: label })} disabled={n <= min}><Icon name="minus" /></button>
       <input inputMode={decimals ? 'decimal' : 'numeric'} value={value} onChange={e => onChange(e.target.value.replace(decimals ? /[^\d.]/g : /\D/g, ''))} aria-label={label} onFocus={e => e.target.select()} />
-      <button type="button" onClick={() => set(n + step)} aria-label={`More ${label}`} disabled={n >= max}><Icon name="plus" /></button>
+      <button type="button" onClick={() => set(n + step)} aria-label={translate("More {value1}", { value1: label })} disabled={n >= max}><Icon name="plus" /></button>
     </div>
   );
 }
 
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; disabled?: boolean }[]; label: string }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <div className="segmented" role="radiogroup" aria-label={translate(label)}>
       {options.map(o => (
-        <button type="button" key={o.value} role="radio" aria-checked={value === o.value} disabled={o.disabled} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>{o.label}</button>
+        <button type="button" key={o.value} role="radio" aria-checked={value === o.value} disabled={o.disabled} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>{typeof o.label === 'string' ? translate(o.label) : o.label}</button>
       ))}
     </div>
   );
@@ -131,22 +132,22 @@ export const STATUS_LABEL: Record<OrderStatus, string> = { RECEIVED: 'Received',
 export const isAwaiting = (o: Pick<Order, 'status' | 'dropoff_needed' | 'dropoff_ack'>) =>
   ['RECEIVED', 'WASHING', 'READY'].includes(o.status) && Number(o.dropoff_needed) === 1 && (!o.dropoff_ack || o.dropoff_ack === 'DISPUTED');
 export function StatusPill({ status, late, awaiting }: { status: OrderStatus; late?: boolean | number; awaiting?: boolean }) {
-  if (awaiting) return <span className="pill st-unconfirmed">Not confirmed</span>;
-  return <span className={`pill st-${status.toLowerCase()}${late ? ' st-late' : ''}`}>{late ? 'Late' : STATUS_LABEL[status]}</span>;
+  if (awaiting) return <span className="pill st-unconfirmed">{translate("Not confirmed")}</span>;
+  return <span className={`pill st-${status.toLowerCase()}${late ? ' st-late' : ''}`}>{late ? translate("Late") : translate(STATUS_LABEL[status])}</span>;
 }
 export function PayPill({ o }: { o: Pick<Order, 'payment_status' | 'amount' | 'paid_method'> }) {
   if (o.payment_status === 'NONE') return null;
-  if (o.payment_status === 'DUE') return <span className="pill pay-due">₹{o.amount} due</span>;
-  if (o.payment_status === 'WAIVED') return <span className="pill pay-ok">Waived</span>;
-  return <span className="pill pay-ok">Paid {o.paid_method === 'UPI' ? 'UPI' : 'cash'}</span>;
+  if (o.payment_status === 'DUE') return <span className="pill pay-due">₹{o.amount}{" "}{translate("due")}</span>;
+  if (o.payment_status === 'WAIVED') return <span className="pill pay-ok">{translate("Waived")}</span>;
+  return <span className="pill pay-ok">{translate("Paid")}{" "}{o.paid_method === 'UPI' ? 'UPI' : translate("cash")}</span>;
 }
 
 const FLOW: OrderStatus[] = ['RECEIVED', 'WASHING', 'READY', 'DELIVERED'];
 export function Progress({ status }: { status: OrderStatus }) {
   const at = FLOW.indexOf(status);
   return (
-    <ol className="progress" aria-label={`Status: ${STATUS_LABEL[status]}`}>
-      {['Received', 'Washing', 'Ready', 'Collected'].map((s, i) => <li key={s} className={i < at ? 'done' : i === at ? 'now' : ''}><span>{s}</span></li>)}
+    <ol className="progress" aria-label={translate("Status: {value1}", { value1: translate(STATUS_LABEL[status]) })}>
+      {['Received', 'Washing', 'Ready', 'Collected'].map((s, i) => <li key={s} className={i < at ? 'done' : i === at ? 'now' : ''}><span>{translate(s)}</span></li>)}
     </ol>
   );
 }
@@ -173,7 +174,7 @@ export function Sheet({ title, onClose, children, size = 'md', footer, className
       <div className={`sheet sheet-${size} ${className}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1} ref={ref}>
         <header className="sheet-head">
           <h2>{title}</h2>
-          <IconButton icon="x" label="Close" onClick={onClose} />
+          <IconButton icon="x" label={translate("Close")} onClick={onClose} />
         </header>
         <div className="sheet-body">{children}</div>
         {footer && <footer className="sheet-foot">{footer}</footer>}
@@ -189,7 +190,7 @@ export function Toasts() {
   const list = useToasts();
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {list.map(t => <div key={t.id} className={`toast toast-${t.tone}`}><Icon name={t.tone === 'ok' ? 'check' : 'alert'} size={18} />{t.text}</div>)}
+      {list.map(t => <div key={t.id} className={`toast toast-${t.tone}`}><Icon name={t.tone === 'ok' ? 'check' : 'alert'} size={18} />{translate(t.text)}</div>)}
     </div>
   );
 }
@@ -206,15 +207,15 @@ export function Empty({ icon = 'shirt', title, children, action }: { icon?: Icon
 }
 
 export function Loading({ label = 'Loading' }: { label?: string }) {
-  return <div className="loading" role="status"><span className="spin" aria-hidden="true" />{label}…</div>;
+  return <div className="loading" role="status"><span className="spin" aria-hidden="true" />{translate(label)}…</div>;
 }
 
 export function ErrorNote({ error, retry }: { error: string; retry?: () => void }) {
   return (
     <div className="error-note" role="alert">
       <Icon name="alert" />
-      <span>{error}</span>
-      {retry && <Button size="sm" onClick={retry}>Try again</Button>}
+      <span>{translate(error)}</span>
+      {retry && <Button size="sm" onClick={retry}>{translate("Try again")}</Button>}
     </div>
   );
 }
@@ -235,8 +236,8 @@ export function Photo({ name, alt }: { name: string; alt: string }) {
     fileObjectUrl(name).then(u => { url = u; if (live) setSrc(u); else URL.revokeObjectURL(u); }).catch(() => live && setFailed(true));
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [name]);
-  if (failed) return <p className="muted small">Photo could not be loaded.</p>;
-  if (!src) return <div className="complaint-photo placeholder" aria-label="Loading photo" />;
+  if (failed) return <p className="muted small">{translate("Photo could not be loaded.")}</p>;
+  if (!src) return <div className="complaint-photo placeholder" aria-label={translate("Loading photo")} />;
   const img = <img className="complaint-photo" src={src} alt={alt} loading="lazy" />;
   return isApp ? img : <a href={src} target="_blank" rel="noreferrer">{img}</a>;
 }
@@ -283,7 +284,7 @@ export function useNoScreenshots(active = true) {
     let sub: { remove: () => Promise<void> } | undefined;
     let live = true;
     if (platformName === 'ios') {
-      PrivacyScreen.addListener('screenshotTaken', () => toast('Screenshots don’t work at the counter: the QR and the code change every 30 seconds.', 'bad'))
+      PrivacyScreen.addListener('screenshotTaken', () => toast(translate("Screenshots don’t work at the counter: the QR and the code change every 30 seconds."), 'bad'))
         .then(s => { if (live) sub = s; else void s.remove(); }).catch(() => {});
     }
     return () => {
@@ -329,11 +330,11 @@ export function SlipQr({ orderId, slipKey, size = 220 }: { orderId: number; slip
     }).catch(() => live && setFailed(true));
     return () => { live = false; window.clearInterval(timer); };
   }, [orderId, slipKey]);
-  if (failed) return <p className="muted small">The slip QR needs a secure (https) page. Tell staff your basket card no. and show your ID card.</p>;
+  if (failed) return <p className="muted small">{translate("The slip QR needs a secure (https) page. Tell staff your basket card no. and show your ID card.")}</p>;
   return (
     <div className="slip-qr-live">
       {text ? <QrImage text={text} size={size} /> : <div className="qr-img" style={{ width: size, height: size }} />}
-      <span className="qr-timer" aria-live="off"><i style={{ width: `${(left / QR_STEP) * 100}%` }} />Changes in {left} s · screenshots don't work</span>
+      <span className="qr-timer" aria-live="off"><i style={{ width: `${(left / QR_STEP) * 100}%` }} />{translate("Changes in")}{" "}{left}{" "}{translate("s · screenshots don't work")}</span>
     </div>
   );
 }
@@ -360,7 +361,7 @@ export function Scanner({ onResult, hint }: { onResult: (text: string) => void; 
   cb.current = onResult;
   useEffect(() => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Camera needs a secure (https) link. Type the number instead.');
+      setError(translate("Camera needs a secure (https) link. Type the number instead."));
       return;
     }
     let stopped = false;
@@ -377,7 +378,7 @@ export function Scanner({ onResult, hint }: { onResult: (text: string) => void; 
         text => { if (done.current) return; done.current = true; navigator.vibrate?.(60); cb.current(text); },
         () => {},
       ).then(() => { started = true; if (stopped) void s.stop().then(() => s.clear()).catch(() => {}); });
-    }).catch(() => setError('Could not open the camera. Allow camera access, or type the number instead.'));
+    }).catch(() => setError(translate("Could not open the camera. Allow camera access, or type the number instead.")));
     return () => {
       stopped = true;
       const s = scanner;
@@ -455,19 +456,19 @@ export function UpiQr({ amount, note, size = 200, showButton, hint }: { amount: 
   }, [info?.has_upi_qr, info?.upi_id]);
   if (!info) return null;
   const recipient = info.upi_id || qrId;
-  if (!info.has_upi_qr && !recipient) return <p className="muted small">UPI is not set up yet. Take cash, or ask the admin to add the UPI QR.</p>;
+  if (!info.has_upi_qr && !recipient) return <p className="muted small">{translate("UPI is not set up yet. Take cash, or ask the admin to add the UPI QR.")}</p>;
   const link = recipient ? `upi://pay?pa=${encodeURIComponent(recipient)}&pn=${encodeURIComponent(info.upi_name || 'Everjoy Lawndry')}&am=${amount}&cu=INR${note ? `&tn=${encodeURIComponent(note)}` : ''}` : '';
   return (
     <div className="upi-qr">
       {info.has_upi_qr
         ? (img ? <img className="qr-img" src={img} width={size} height={size} alt="UPI QR code of the laundry" /> : <div className="qr-img" style={{ width: size, height: size }} />)
         : <QrImage text={link} size={size} dark="#111111" alt="UPI QR code of the laundry" />}
-      <p><b>Pay ₹{amount}</b>{recipient ? <> to {recipient}</> : null}{info.has_upi_qr ? <small>Enter the amount in your UPI app</small> : null}</p>
+      <p><b>{translate("Pay ₹")}{amount}</b>{recipient ? <>{" "}{translate("to")}{" "}{recipient}</> : null}{info.has_upi_qr ? <small>{translate("Enter the amount in your UPI app")}</small> : null}</p>
       {recipient && <Button type="button" size="sm" onClick={async()=>{
-        try { await navigator.clipboard.writeText(recipient); toast('UPI ID copied'); }
-        catch { toast('Select the UPI ID above to copy it.'); }
-      }}>Copy UPI ID</Button>}
-      {showButton && link && <a className="btn btn-primary btn-md" href={link}><Icon name="rupee" size={18} /><span>Open UPI app</span></a>}
+        try { await navigator.clipboard.writeText(recipient); toast(translate("UPI ID copied")); }
+        catch { toast(translate("Select the UPI ID above to copy it.")); }
+      }}>{translate("Copy UPI ID")}</Button>}
+      {showButton && link && <a className="btn btn-primary btn-md" href={link}><Icon name="rupee" size={18} /><span>{translate("Open UPI app")}</span></a>}
       {hint && <small className="upi-hint">{hint}</small>}
     </div>
   );

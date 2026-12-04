@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 /**
  * Two-sided register on screen. When staff take an order or hand clothes back, the student's app shows a
  * pop-up with what they confirm and a 6-digit code that changes every 30 seconds; staff type that code
@@ -120,36 +121,36 @@ export function CodeEntry({ o, kind, start, onDone, onBack, autoStart }: {
   }, [o.id]);
   const confirm = async (value = code) => {
     if (value.length !== 6) return;
-    const r = await checking.submit(() => api<Order>(`/ops/orders/${o.id}/confirm`, { body: { kind, code: value } }), kind === 'DROPOFF' ? 'Drop-off confirmed by the student' : `${o.order_no} handed over`);
+    const r = await checking.submit(() => api<Order>(`/ops/orders/${o.id}/confirm`, { body: { kind, code: value } }), kind === 'DROPOFF' ? translate("Drop-off confirmed by the student") : translate("{value1} handed over", { value1: o.order_no }));
     if (r) { done.current = true; onDone(r); } else { setCode(''); input.current?.focus(); void api<Order>(`/ops/orders/${o.id}`).then(setCur).catch(() => {}); }
   };
   const left = req ? Math.max(0, (req.seconds_left ?? 600) - Math.round((Date.now() - seen) / 1000)) : 0;
   const sentence = kind === 'DROPOFF' ? dropoffSentence(cur) : pickupSentence(cur, req?.returned_count ?? start?.returnedCount ?? cur.clothes_count, req?.note ?? start?.note);
 
   return (
-    <section className="code-box" aria-label={kind === 'DROPOFF' ? 'Student confirms the drop-off' : 'Student confirms they received the clothes'}>
-      <h2><Icon name="lock" size={18} />{kind === 'DROPOFF' ? 'Student confirms the drop-off' : 'Student confirms they received it'}</h2>
+    <section className="code-box" aria-label={kind === 'DROPOFF' ? translate("Student confirms the drop-off") : translate("Student confirms they received the clothes")}>
+      <h2><Icon name="lock" size={18} />{kind === 'DROPOFF' ? translate("Student confirms the drop-off") : translate("Student confirms they received it")}</h2>
       <p className="code-sentence">“{sentence}”</p>
       {req?.status === 'DISPUTED' ? (
-        <div className="code-dispute"><Icon name="alert" size={22} /><span><b>{cur.student_name} says something is wrong</b><small>“{req.reason}”. {kind === 'PICKUP' ? 'Do not hand over yet. ' : ''}Sort it out together (a complaint was opened), then send a new code.</small></span></div>
+        <div className="code-dispute"><Icon name="alert" size={22} /><span><b>{cur.student_name}{" "}{translate("says something is wrong")}</b><small>“{req.reason}”. {kind === 'PICKUP' ? translate("Do not hand over yet. ") : ''}{translate("Sort it out together (a complaint was opened), then send a new code.")}</small></span></div>
       ) : req && left > 0 ? (
         <>
-          <p className="code-ask"><span className="live-dot" />A code is on <b>{cur.student_name}</b>’s phone. Ask them to read it out.</p>
+          <p className="code-ask"><span className="live-dot" />{translate("A code is on")}{" "}<b>{cur.student_name}</b>{translate("’s phone. Ask them to read it out.")}</p>
           <form className="code-form" onSubmit={e => { e.preventDefault(); void confirm(); }}>
             <input ref={input} className="code-input" value={code} onChange={e => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(v); if (v.length === 6) void confirm(v); }}
-              inputMode="numeric" autoComplete="one-time-code" placeholder="••••••" aria-label="Code from the student’s phone" autoFocus maxLength={6} />
-            <Button tone="primary" size="lg" busy={checking.busy} disabled={code.length !== 6} icon="check">{kind === 'DROPOFF' ? 'Confirm' : 'Confirm and hand over'}</Button>
+              inputMode="numeric" autoComplete="one-time-code" placeholder="••••••" aria-label={translate("Code from the student’s phone")} autoFocus maxLength={6} />
+            <Button tone="primary" size="lg" busy={checking.busy} disabled={code.length !== 6} icon="check">{kind === 'DROPOFF' ? translate("Confirm") : translate("Confirm and hand over")}</Button>
           </form>
           {checking.error && <ErrorNote error={checking.error} />}
-          <small className="code-left">Request open for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} more.</small>
+          <small className="code-left">{translate("Request open for")}{" "}{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}{" "}{translate("more.")}</small>
         </>
       ) : (
-        <p className="code-ask muted">{sending.busy ? 'Sending a code to the student’s phone…' : 'No code is waiting. Send one to the student’s phone.'}</p>
+        <p className="code-ask muted">{sending.busy ? translate("Sending a code to the student’s phone…") : translate("No code is waiting. Send one to the student’s phone.")}</p>
       )}
       {sending.error && <ErrorNote error={sending.error} />}
       <div className="code-actions">
-        <Button type="button" tone="plain" busy={sending.busy} icon="phone" onClick={send}>{req ? 'Send a new code' : 'Send the code'}</Button>
-        {onBack && <Button type="button" tone="plain" onClick={onBack}>Back</Button>}
+        <Button type="button" tone="plain" busy={sending.busy} icon="phone" onClick={send}>{req ? translate("Send a new code") : translate("Send the code")}</Button>
+        {onBack && <Button type="button" tone="plain" onClick={onBack}>{translate("Back")}</Button>}
       </div>
     </section>
   );
@@ -180,14 +181,14 @@ export function SignoffRecord({ o, showEvidence }: { o: Order; showEvidence?: bo
       <div className={`signoff-row ${tone}`}>
         <div className="signoff-head">
           <Icon name={tone === 'ok' ? 'check' : tone === 'wait' ? 'clock' : 'alert'} size={18} />
-          <b>{kind === 'DROPOFF' ? 'Drop-off' : 'Collection'}</b>
+          <b>{kind === 'DROPOFF' ? translate("Drop-off") : translate("Collection")}</b>
           <span>{ackLabel(ack, kind)}{at ? `, ${when(at, 'short')}` : ''}</span>
         </div>
         {s && <p className="signoff-statement">“{s.statement}”</p>}
-        {s?.reason && <p className={`signoff-reason${s.status === 'DISPUTED' ? ' bad' : ''}`}>{s.status === 'DISPUTED' ? 'Student says: ' : 'Reason: '}{s.reason}</p>}
+        {s?.reason && <p className={`signoff-reason${s.status === 'DISPUTED' ? ' bad' : ''}`}>{s.status === 'DISPUTED' ? translate("Student says: ") : translate("Reason: ")}{s.reason}</p>}
         {s?.signature && <SignatureImage name={s.signature} />}
         {s && showEvidence && (
-          <small className="signoff-evidence">{s.staff_name ? `At the counter: ${s.staff_name}. ` : ''}Fingerprint {String(s.proof_hash ?? '').slice(0, 16)}…</small>
+          <small className="signoff-evidence">{s.staff_name ? translate("At the counter: {value1}. ", { value1: s.staff_name }) : ''}{translate("Fingerprint")}{" "}{String(s.proof_hash ?? '').slice(0, 16)}…</small>
         )}
       </div>
     );

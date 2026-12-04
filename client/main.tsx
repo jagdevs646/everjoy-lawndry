@@ -1,3 +1,4 @@
+import { initializeLanguage, translate, useLanguage } from './i18n';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, onSignedOut, signOutRequest, User } from './api';
@@ -10,6 +11,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/bricolage-grotesque/opsz.css';
 import '@fontsource-variable/figtree/index.css';
 import '@fontsource-variable/public-sans/index.css';
+import '@fontsource-variable/noto-sans-devanagari/index.css';
 import './styles/base.css';
 import './styles/student.css';
 import './styles/staff.css';
@@ -59,6 +61,8 @@ const rememberUser = (u: User | null) => { try { if (u) localStorage.setItem(USE
 const lastUser = (): User | null => { try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; } };
 
 function App() {
+  // Refresh rendered copy without resetting the current page or its draft.
+  useLanguage();
   const [user, setUserState] = useState<User | null | undefined>(undefined);
   // An admin can switch to the counter screens (staff theme) and back.
   const [counterMode, setCounterMode] = useState(() => sessionStorageGet('ej-counter') === '1');
@@ -126,7 +130,7 @@ function App() {
 
   let body;
   if (unreachable && !user) body = <Unreachable onRetry={checkSession} onSignOut={signOut} />;
-  else if (user === undefined) body = <div className="boot"><Loading label="Opening Everjoy" /></div>;
+  else if (user === undefined) body = <div className="boot"><Loading label={translate("Opening Everjoy")} /></div>;
   else if (!user) body = <PublicApp onSignedIn={u => { selectWorkspace(''); if (u.role !== 'ADMIN' || !window.location.hash.startsWith('#/w/')) window.location.hash = '/'; setUser(u); }} />;
   else if (user.must_change_password) body = <div className="forced-wrap"><ChangePassword user={user} forced onDone={setUser} onSignOut={signOut} /></div>;
   else if (user.complete_profile) body = <CompleteProfile onDone={checkSession} onSignOut={signOut} />;
@@ -144,10 +148,10 @@ function Unreachable({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: (
       <div className="unreachable-card">
         <Brand />
         <Icon name="alert" size={28} />
-        <h1>Can’t reach the laundry server</h1>
-        <p>{isApp && host ? `Trying ${host}. ` : ''}Check the Wi-Fi or mobile data. This page tries again by itself when the connection is back.</p>
-        <Button tone="primary" icon="refresh" block onClick={onRetry}>Try again</Button>
-        <button type="button" className="link-btn" onClick={onSignOut}>Sign out</button>
+        <h1>{translate("Can’t reach the laundry server")}</h1>
+        <p>{isApp && host ? translate("Trying {value1}. ", { value1: host }) : ''}{translate("Check the Wi-Fi or mobile data. This page tries again by itself when the connection is back.")}</p>
+        <Button tone="primary" icon="refresh" block onClick={onRetry}>{translate("Try again")}</Button>
+        <button type="button" className="link-btn" onClick={onSignOut}>{translate("Sign out")}</button>
       </div>
     </div>
   );
@@ -157,7 +161,7 @@ function sessionStorageGet(k: string) { try { return sessionStorage.getItem(k); 
 function sessionStorageSet(k: string, v: string) { try { sessionStorage.setItem(k, v); } catch { /* private mode */ } }
 
 // Load the app's saved server address and token before the first screen renders.
-initPlatform().finally(() => {
+Promise.allSettled([initPlatform(), initializeLanguage()]).then(() => {
   if (isApp) document.documentElement.classList.add('is-app');
   createRoot(document.getElementById('root')!).render(<App />);
 });

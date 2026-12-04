@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import type { FormEvent } from 'react';
 import { api, type Hostel } from './api';
 import { useFormAction } from './lib';
@@ -13,16 +14,16 @@ export function OfficeStudentForm({ hostels, close, done, endpoint="/admin/stude
     const result = await submit(() => api<{ codes: ClaimCode[] }>(endpoint, { body }));
     if (result) done(result.codes);
   }
-  return <Sheet title="Add student" onClose={close}><form className="stack" onSubmit={save}>
-    <Field label="ID card no."><input required name="idCardNo" /></Field>
-    <Field label="Name"><input required name="name" /></Field>
-    <Field label="Hostel"><select required name="hostelId" defaultValue=""><option value="">Choose hostel</option>{hostels.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></Field>
-    <Field label="Room"><input required name="roomNo" /></Field>
-    <Field label="Mobile (optional)"><input name="mobile" type="tel" /></Field>
-    <Field label="University email (optional)"><input name="email" type="email" /></Field>
-    <div className="field-row"><Field label="Plan starts"><input name="validFrom" type="date" /></Field>
-    <Field label="Plan ends"><input name="validUntil" type="date" /></Field></div>
+  return <Sheet title={translate("Add student")} onClose={close}><form className="stack" onSubmit={save}>
+    <Field label={translate("ID card no.")}><input required name="idCardNo" /></Field>
+    <Field label={translate("Name")}><input required name="name" /></Field>
+    <Field label={translate("Hostel")}><select required name="hostelId" defaultValue=""><option value="">{translate("Choose hostel")}</option>{hostels.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></Field>
+    <Field label={translate("Room")}><input required name="roomNo" /></Field>
+    <Field label={translate("Mobile (optional)")}><input name="mobile" type="tel" /></Field>
+    <Field label={translate("University email (optional)")}><input name="email" type="email" /></Field>
+    <div className="field-row"><Field label={translate("Plan starts")}><input name="validFrom" type="date" /></Field>
+    <Field label={translate("Plan ends")}><input name="validUntil" type="date" /></Field></div>
     {error && <ErrorNote error={error} />}
-    <Button tone="primary" busy={busy}>Add and issue claim code</Button>
+    <Button tone="primary" busy={busy}>{translate("Add and issue claim code")}</Button>
   </form></Sheet>;
 }
